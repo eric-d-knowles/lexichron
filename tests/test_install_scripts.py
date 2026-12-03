@@ -169,6 +169,43 @@ def test_install_sh_path_line_does_not_shadow_an_activated_environment(env):
     assert probe.stdout.strip().split(":")[0] == str(envdir), probe.stdout
 
 
+def _login_shell_path(env) -> list[str]:
+    """PATH as a bash login shell (an SSH session) in the test home sees it."""
+    r = subprocess.run(["bash", "-lc", 'echo "$PATH"'], capture_output=True, text=True,
+                       env={"HOME": str(env["home"]), "PATH": env["base_path"]})
+    return r.stdout.strip().split(":")
+
+
+def test_install_sh_creates_bashrc_when_the_account_has_none(env):
+    """Without a ~/.bashrc there was nowhere to put the PATH line, and the
+    installer said to open a new shell without having changed anything."""
+    (env["home"] / ".bashrc").unlink()
+    r = subprocess.run(["bash", str(INSTALL_SH)], env=env["env"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr + r.stdout
+    bin_dir = env["home"] / ".local" / "bin"
+    rc = (env["home"] / ".bashrc").read_text()
+    assert str(bin_dir) in rc and rc.strip().endswith("esac")
+    # nothing read ~/.bashrc at login, so a ~/.bash_profile that does is created
+    assert ".bashrc" in (env["home"] / ".bash_profile").read_text()
+    assert str(bin_dir) in _login_shell_path(env)
+    # a second run adds nothing
+    subprocess.run(["bash", str(INSTALL_SH)], env=env["env"], check=True, capture_output=True)
+    assert (env["home"] / ".bashrc").read_text() == rc
+
+
+def test_install_sh_without_bashrc_uses_the_login_file_already_there(env):
+    """bash reads only the first login file that exists: creating
+    ~/.bash_profile next to a ~/.profile would stop the latter being read."""
+    (env["home"] / ".bashrc").unlink()
+    profile = env["home"] / ".profile"; profile.write_text("export KEPT=1\n")
+    r = subprocess.run(["bash", str(INSTALL_SH)], env=env["env"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert not (env["home"] / ".bash_profile").exists()
+    text = profile.read_text()
+    assert text.startswith("export KEPT=1") and ".bashrc" in text
+    assert str(env["home"] / ".local" / "bin") in _login_shell_path(env)
+
+
 def test_install_sh_works_with_singularity_instead_of_apptainer(env):
     """A cluster that only has `singularity` (NYUAD's Jubail, say): the
     installer uses it, and the launchers it writes run the image with it."""
