@@ -201,9 +201,31 @@ if [ -w "$HOME/.bashrc" ] && grep -qxF "$OLD_PATH_LINE" "$HOME/.bashrc" 2>/dev/n
     awk -v old="$OLD_PATH_LINE" -v new="$PATH_LINE" '$0 == old { print new; next } { print }' \
         "$HOME/.bashrc" > "$HOME/.bashrc.lexichron-tmp" && mv "$HOME/.bashrc.lexichron-tmp" "$HOME/.bashrc"
     say "Updated the PATH line in ~/.bashrc so an activated environment stays ahead of $BIN_DIR"
-elif [ "$on_path" = 0 ] && [ -w "$HOME/.bashrc" ] && ! grep -qF "$BIN_DIR" "$HOME/.bashrc" 2>/dev/null; then
-    printf '\n# added by lexichron install\n%s\n' "$PATH_LINE" >> "$HOME/.bashrc"
-    say "Added $BIN_DIR to your PATH in ~/.bashrc"
+elif [ "$on_path" = 0 ] && ! grep -qF "$BIN_DIR" "$HOME/.bashrc" 2>/dev/null; then
+    if [ -e "$HOME/.bashrc" ] && [ ! -w "$HOME/.bashrc" ]; then
+        say "Could not write to ~/.bashrc. Add this line to your shell's startup file yourself:"
+        say "  $PATH_LINE"
+    elif [ -e "$HOME/.bashrc" ]; then
+        printf '\n# added by lexichron install\n%s\n' "$PATH_LINE" >> "$HOME/.bashrc"
+        say "Added $BIN_DIR to your PATH in ~/.bashrc"
+    else
+        # An account with no ~/.bashrc: create it. A login shell (an SSH
+        # session) reads ~/.bash_profile, ~/.bash_login or ~/.profile, whichever
+        # comes first, and not ~/.bashrc, so that file has to read it too.
+        printf '# added by lexichron install\n%s\n' "$PATH_LINE" > "$HOME/.bashrc"
+        say "Created ~/.bashrc with $BIN_DIR on your PATH"
+        login=""
+        for f in .bash_profile .bash_login .profile; do
+            [ -e "$HOME/$f" ] && { login="$HOME/$f"; break; }
+        done
+        if [ -z "$login" ]; then
+            printf '# added by lexichron install\n[ -f ~/.bashrc ] && . ~/.bashrc\n' > "$HOME/.bash_profile"
+            say "Created ~/.bash_profile so that login shells read ~/.bashrc"
+        elif ! grep -qF '.bashrc' "$login" && [ -w "$login" ]; then
+            printf '\n# added by lexichron install\n[ -f ~/.bashrc ] && . ~/.bashrc\n' >> "$login"
+            say "Added a line to ~/${login##*/} so that login shells read ~/.bashrc"
+        fi
+    fi
 fi
 
 say ""
