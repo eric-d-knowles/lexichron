@@ -36,4 +36,17 @@ if command -v sbatch >/dev/null 2>&1 && [ -x "$BRIDGE_SH" ]; then
     bash "$BRIDGE_SH" "$BRIDGE_DIR" >/dev/null 2>&1 &
     export LEXICHRON_BRIDGE_DIR="$BRIDGE_DIR"
 fi
+# The connection file has to be readable inside the image. Jupyter and
+# JupyterLab write it under the home directory, which the image has; VS Code
+# writes it under $XDG_RUNTIME_DIR (/run/user/<uid>), which it has not, and
+# the kernel dies at start with "File ... does not exist". Bind the file's
+# directory, whatever it is.
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "-f" ] && [ -f "$arg" ]; then
+        dir=$(cd "$(dirname "$arg")" && pwd)
+        export APPTAINER_BIND="${APPTAINER_BIND:+$APPTAINER_BIND,}$dir" SINGULARITY_BIND="${SINGULARITY_BIND:+$SINGULARITY_BIND,}$dir"
+    fi
+    prev=$arg
+done
 exec "$VENV/host-python" "$@"
