@@ -34,7 +34,12 @@ def test_scan_finds_corpora_and_their_state(tmp_path):
     assert us.state == "acquired · filtered · 2 searches · 1 ensemble"
     one = found[0]
     assert one.dir == b and one.settings is None and one.database and not one.pivoted
-    assert one.state == "acquired · not filtered"
+    assert one.state == "acquired · not filtered: no vocabulary yet"
+    # the 1-grams are filtered into a processed database and the vocabulary, never a pivoted one
+    (b / "1grams_processed.db").mkdir(); (b / "1grams_processed.db" / "CURRENT").write_text("x")
+    one = corpus_info(root, "20200217", "eng", 1)
+    assert one.processed and not one.pivoted and one.state == "acquired · filtered: the vocabulary is built"
+    assert stage_prerequisites(one)["tune"] is not None           # models are still not trained on 1-grams
     assert scan_corpora(tmp_path / "nowhere") == []
 
 
@@ -103,7 +108,7 @@ def test_the_state_says_when_the_vocabulary_a_filter_run_would_use_is_missing(tm
     # unigrams need no vocabulary, and a filtered corpus has nothing to be told
     one = corpus_layout(tmp_path, 1, "20200217", "ger")
     db(one.raw_db)
-    assert corpus_info(tmp_path, "20200217", "ger", 1).state == "acquired · not filtered"
+    assert corpus_info(tmp_path, "20200217", "ger", 1).state == "acquired · not filtered: no vocabulary yet"
     two = corpus_layout(tmp_path, 2, "20200217", "ger")
     db(two.raw_db); db(two.training_db)
     assert corpus_info(tmp_path, "20200217", "ger", 2).state == "acquired · filtered"

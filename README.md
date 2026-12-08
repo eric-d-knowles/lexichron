@@ -44,7 +44,7 @@ If you use lexichron in your research, please cite it:
   title = {lexichron: Scalable tools for temporal linguistic analysis},
   year = {2026},
   url = {https://github.com/eric-d-knowles/lexichron},
-  version = {0.15.0}
+  version = {0.15.1}
 }
 ```
 
@@ -106,7 +106,7 @@ its module if needed), and re-pull the image if a scratch purge removes it.
 The commands below say `apptainer`; on a Singularity cluster type
 `singularity` or `alias apptainer=singularity`.
 
-- A specific version: `LEXICHRON_VERSION=0.15.0 bash install.sh`.
+- A specific version: `LEXICHRON_VERSION=0.15.1 bash install.sh`.
 - A broken download is resumed with curl and checked against the
   registry's SHA-256; rerun the installer if it is interrupted.
   `LEXICHRON_FETCH=curl` uses curl from the start, and
@@ -121,7 +121,7 @@ working with lexichron from your own notebooks and scripts.
 or an existing one such as a fresh clone) and run:
 
 ```bash
-apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-0.15.0.sif /scratch/$USER/projects/gender-semantics
+apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-0.15.1.sif /scratch/$USER/projects/gender-semantics
 ```
 
 This creates `gender-semantics/.venv`, a Python environment that inherits
@@ -133,7 +133,7 @@ others with `--bind /path`, and set environment variables for the project
 with `--env NAME=VALUE`.
 
 **3. Open a notebook** in JupyterLab, Positron or VS Code and pick
-*Python (gender-semantics | lexichron 0.15.0)* from the kernel menu (reload
+*Python (gender-semantics | lexichron 0.15.1)* from the kernel menu (reload
 the window if it is not listed). The repository's
 [`notebooks/`](https://github.com/eric-d-knowles/lexichron/tree/main/notebooks)
 folder has examples to copy.
@@ -201,7 +201,7 @@ so processes can share a GPU. For double-precision work, data-center GPUs
 (A100, H100) are far faster than workstation ones (L40S).
 
 The image is read-only: every output path must be on a host directory such
-as `/scratch`. `apptainer run-help lexichron-0.15.0.sif` prints a usage
+as `/scratch`. `apptainer run-help lexichron-0.15.1.sif` prints a usage
 summary; `container/README.md` describes how the image is built.
 
 ### Development installation (conda)
@@ -428,36 +428,50 @@ Two projects can need the same corpus filtered two ways: another keep list,
 other rules, a different vocabulary size. Acquisition does not depend on
 any of that, so the raw database is made once and shared. What differs
 starts at Filter, and each version of it is a *treatment*: a name, set as
-`corpus.treatment` (the Treatment field on the form), under which Filter,
-Tune, Train and Measure keep everything they write.
+`corpus.treatment`, under which Filter, Tune, Train and Measure keep
+everything they write.
 
 ```
 eng-us/1gram_files/
     1grams.db                          acquired once, shared
+    lexichron.yaml                     the corpus's own settings: Acquire's
     treatments/occfem/
         1grams_processed.db            this treatment's unigrams and vocabulary
         lexichron.yaml                 its settings
 eng-us/5gram_files/
     5grams.db                          acquired once, shared
+    lexichron.yaml                     Acquire's settings for the 5-grams
     treatments/occfem/
         5grams_pivoted.db              filtered against the vocabulary above
         tuning/  models/               its searches and ensembles
         lexichron.yaml
 ```
 
-- **One settings file per treatment**, in the treatment's directory. It is
-  the record of how that version was made, and the file to hand a colleague.
+- **One settings file per treatment**, in the treatment's directory: the
+  record of how that version was filtered, tuned, trained and measured.
+- **Acquire belongs to the corpus, not to a treatment.** Its settings are in
+  the corpus's own `lexichron.yaml`, beside the raw database, because two
+  treatments cannot differ in how that database was acquired. A treatment's
+  file has no `acquire` section, and `lexichron acquire` refuses a file
+  with `corpus.treatment`. To reproduce a treatment from nothing, a
+  colleague needs both files: the corpus's and the treatment's.
 - **A treatment's n-grams are filtered against its own vocabulary**: the
   one the 1-gram filter (for a Davies corpus, the token filter) wrote under
   the same name. Filter those first. If that vocabulary is not there the
   run stops and says so; it never falls back to the corpus's untreated
   vocabulary or another treatment's. To use one of those on purpose, give
   its `whitelist.txt` in `vocabulary`.
-- **Starting one.** In the UI, type a new name in the Treatment field and
-  save: the settings in view become the new treatment's, in its own file,
-  and the file you started from is left as it was. From the command line,
-  copy a settings file, add `treatment: <name>` under `corpus`, and run.
-  The corpus bar lists each treatment as an entry of its own.
+- **Starting one.** In the UI, choose the corpus and press **New
+  treatment** on the corpus bar (it is live once the corpus has been
+  acquired). It asks for a name, writes the treatment's settings file and
+  opens Filter. Pressed while a treatment is in view, the new one starts as
+  a copy of that treatment's settings; otherwise from the defaults. From the
+  command line, copy a settings file, add `treatment: <name>` under
+  `corpus`, remove its `acquire` section, and run.
+- **In the corpus bar** each treatment is an entry of its own, and a corpus
+  whose own directory holds nothing filtered is listed as its *raw corpus*.
+  Pressing Acquire while a treatment is in view shows the raw corpus's
+  settings; choosing another stage goes back to the treatment.
 - **Names** are letters, digits, `-` and `_`.
 - **Without a name** nothing changes: the files are in the corpus directory
   itself, as in the layout under [Output files](#output-files). A corpus
@@ -582,7 +596,7 @@ small helper on the host beside it so jobs can be submitted and watched from
 inside the container. `lexichron-ui /path/to/lexichron.yaml` opens a settings
 file; a project made with `new-project` has its own `.venv/lexichron-ui`.
 Started straight from the image (`apptainer run --app ui
-lexichron-0.15.0.sif`), everything works except Submit and the job table.
+lexichron-0.15.1.sif`), everything works except Submit and the job table.
 
 Two bars sit above the tabs:
 

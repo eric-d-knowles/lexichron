@@ -86,10 +86,13 @@ def test_the_scan_lists_each_treatment_after_its_corpus(tmp_path):
     (d / "treatments" / "not a name").mkdir()
     assert list_treatments(d) == ["occfem", "traits"] and list_treatments(root / "nowhere") == []
     found = scan_corpora(root)
-    assert [i.label for i in found] == ["eng-us · 20200217 · 5-grams", "eng-us · 20200217 · 5-grams · treatment occfem",
+    assert [i.label for i in found] == ["eng-us · 20200217 · 5-grams · raw corpus", "eng-us · 20200217 · 5-grams · treatment occfem",
                                         "eng-us · 20200217 · 5-grams · treatment traits"]
     base, occ, traits = found
-    assert base.treatment is None and base.dir == d and base.state.startswith("acquired · not filtered")
+    # the corpus's own entry holds nothing filtered: it is the raw database the treatments share, and says so
+    assert base.treatment is None and base.dir == d and base.raw_only and base.treatments == ("occfem", "traits")
+    assert base.state == "acquired · the raw database of 2 treatments (occfem, traits)"
+    assert not occ.raw_only and occ.treatments == ()
     assert occ.dir == d / "treatments" / "occfem" and occ.settings == occ.dir / "lexichron.yaml"
     assert occ.database and occ.pivoted and occ.ensembles == 1          # the database is the corpus's
     assert traits.database and not traits.pivoted and not traits.vocabulary
@@ -126,7 +129,11 @@ def test_the_setting_reaches_the_stages_that_have_treatments(tmp_path):
               "measure": {"ensemble": "e1", "name": "m", "kind": "frequency", "words": ["a"]}}
     for stage in ("filter", "tune", "train", "measure"):
         assert build_call(_resolve(STAGES[stage][0]), config, stage)["treatment"] == "occfem"
-    assert "treatment" not in build_call(_resolve(STAGES["acquire"][0]), config, "acquire")     # one raw database
+    # Acquire is the corpus's, not a treatment's: run from a treatment's file it is refused, saying where it belongs
+    with pytest.raises(ConfigError, match="Acquire is not part of a treatment"):
+        build_call(_resolve(STAGES["acquire"][0]), config, "acquire")
+    plain = {"corpus": {k: v for k, v in config["corpus"].items() if k != "treatment"}}
+    assert "treatment" not in build_call(_resolve(STAGES["acquire"][0]), plain, "acquire")      # one raw database
     config["corpus"]["treatment"] = ""                                 # an emptied field is no treatment
     assert build_call(_resolve(STAGES["filter"][0]), config, "filter")["treatment"] is None
     config["corpus"]["treatment"] = "../elsewhere"
@@ -208,51 +215,98 @@ def ui_state(tmp_path, monkeypatch):
     monkeypatch.setattr("lexichron.ui.app.slurm_backend", lambda: None)
 
 
-def test_the_form_s_treatment_field_starts_and_opens_treatments(tmp_path, ui_state):
+def test_new_treatment_on_the_corpus_bar_and_acquire_on_the_raw_corpus(tmp_path, ui_state):
+    """The corpus bar's New treatment names one, writes its settings file and
+    opens Filter. Acquire is the raw corpus's: pressed on a treatment it
+    shows the corpus's own settings, and another stage goes back."""
     import yaml
+    from textual.widgets import Button
+    from lexichron.ui.app import NewTreatment
     root = tmp_path / "corpora"
     d = root / "20200217" / "eng" / "5gram_files"
-    _db(d / "5grams.db")
+    (d / "lexichron.yaml").parent.mkdir(parents=True)
     (d / "lexichron.yaml").write_text(yaml.safe_dump({
         "corpus": {"db_path_stub": str(root), "release": "20200217", "name": "eng", "ngram_size": 5},
-        "filter": {"min_len": 4}}))
+        "acquire": {"workers": 7}}))
+
+    async def new_treatment(app, pilot, name):
+        app.query_one("#treatment-new", Button).press()
+        await pilot.pause()
+        assert isinstance(app.screen, NewTreatment)
+        app.screen.query_one("#nt-name", Input).value = name
+        app.screen.query_one("#nt-create", Button).press()
+        await pilot.pause()
 
     async def scenario():
-        app = LexichronApp(str(d / "lexichron.yaml"), stage="filter")
+        app = LexichronApp(str(d / "lexichron.yaml"), stage="acquire")
         async with app.run_test(size=(150, 50)) as pilot:
             await pilot.pause()
             await app.workers.wait_for_complete()
             await pilot.pause()
-            assert app.project_path == d / "lexichron.yaml"
-            field = app.query_one("#f-corpus-treatment", Input)
-            assert field.value == ""
-            # a name that cannot be a directory names no corpus yet; nothing is saved anywhere
-            field.value = "occ fem"
-            await pilot.pause()
-            assert app._corpus_dir(app.config) is None
-            # a new name: the settings in view become that treatment's, in its own file
-            field.value = "occfem"
+            # nothing acquired yet: there is nothing to treat
+            assert app.query_one("#treatment-new", Button).disabled
+            _db(d / "5grams.db")
+            app._refresh_corpus_state()
+            assert not app.query_one("#treatment-new", Button).disabled
+            # a name a directory cannot have is refused in the dialog
+            await new_treatment(app, pilot, "occ fem")
+            assert isinstance(app.screen, NewTreatment) and "names a directory" in str(app.screen.query_one("#nt-error").content)
+            app.screen.query_one("#nt-name", Input).value = "occfem"
+            app.screen.query_one("#nt-create", Button).press()
             await pilot.pause()
             t = d / "treatments" / "occfem"
-            assert app.project_path == t / "lexichron.yaml"
+            assert app.stage == "filter" and app.project_path == t / "lexichron.yaml"
+            saved = yaml.safe_load((t / "lexichron.yaml").read_text())
+            assert saved["corpus"]["treatment"] == "occfem" and "acquire" not in saved      # Acquire's are the corpus's
             assert "treatment='occfem'" in str(app.query_one("#call").content)
-            assert "shared by its treatments" in str(app.query_one("#corpus-state").content)
+            # its Filter settings are its own
+            app.query_one("#f-filter-min_len").value = "4"
+            await pilot.pause()
             app.action_save()
             await pilot.pause()
-            saved = yaml.safe_load((t / "lexichron.yaml").read_text())
-            assert saved["corpus"]["treatment"] == "occfem" and saved["filter"]["min_len"] == 4
-            assert "treatment" not in yaml.safe_load((d / "lexichron.yaml").read_text())["corpus"]   # the original is kept
-            # the corpus bar lists both, and choosing the corpus's own entry goes back to it
+            assert yaml.safe_load((t / "lexichron.yaml").read_text())["filter"]["min_len"] == 4
+            # Acquire on a treatment: the raw corpus's settings, where they were saved
+            app.query_one("#stage-btn-acquire", Button).press()
+            await pilot.pause()
+            assert app.stage == "acquire" and app.project_path == d / "lexichron.yaml"
+            assert app.query_one("#f-acquire-workers").value == "7"
+            assert "raw corpus" in str(app.query_one("#corpus-state").content)
+            assert "the raw database of 1 treatment (occfem)" in str(app.query_one("#corpus-state").content)
+            assert "treatment=" not in str(app.query_one("#call").content)
+            # ... and any other stage goes back to the treatment
+            app.query_one("#stage-btn-filter", Button).press()
+            await pilot.pause()
+            assert app.stage == "filter" and app.project_path == t / "lexichron.yaml"
+            assert app.query_one("#f-filter-min_len").value == "4"
+            # a second treatment made while one is in view starts as its copy
+            await new_treatment(app, pilot, "traits")
+            t2 = d / "treatments" / "traits"
+            copy = yaml.safe_load((t2 / "lexichron.yaml").read_text())
+            assert copy["corpus"]["treatment"] == "traits" and copy["filter"]["min_len"] == 4
+            assert app.project_path == t2 / "lexichron.yaml"
+            # the name of one that exists opens it, and writes nothing
+            before = (t / "lexichron.yaml").read_text()
+            await new_treatment(app, pilot, "occfem")
+            assert app.project_path == t / "lexichron.yaml" and (t / "lexichron.yaml").read_text() == before
+            # the bar lists the raw corpus and both treatments; picking one while on Acquire opens it on Filter
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
             sel = app.query_one("#corpus-select", Select)
-            assert sel.value == str(t)
+            labels = [str(label) for label, _ in sel._options if _ is not Select.NULL]
+            assert [l for l in labels if "eng" in l] == ["eng · 20200217 · 5-grams · raw corpus",
+                                                         "eng · 20200217 · 5-grams · treatment occfem",
+                                                         "eng · 20200217 · 5-grams · treatment traits"]
             sel.value = str(d)
             await pilot.pause()
-            assert app.project_path == d / "lexichron.yaml" and field.value == ""
-            sel.value = str(t)
+            app.query_one("#stage-btn-acquire", Button).press()
             await pilot.pause()
-            assert field.value == "occfem" and app.project_path == t / "lexichron.yaml"
+            assert app.stage == "acquire" and app.project_path == d / "lexichron.yaml"
+            sel.value = str(t2)
+            await pilot.pause()
+            assert app.stage == "filter" and app.project_path == t2 / "lexichron.yaml"
+            # the corpus's own file still has Acquire's settings and no treatment
+            own = yaml.safe_load((d / "lexichron.yaml").read_text())
+            assert own["acquire"]["workers"] == 7 and "treatment" not in own["corpus"]
         assert getattr(app, "_exception", None) is None
 
     asyncio.run(scenario())

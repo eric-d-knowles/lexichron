@@ -199,11 +199,11 @@ HELP: Dict[str, str] = {
              "filtering them builds the vocabulary. sentences: its running text, filtered against that vocabulary "
              "and trained on. Do the tokens first."),
     "treatment": ("A name for this version of the filtered corpus, when one corpus is filtered more than one way "
-                  "(two projects, two sets of rules). Empty: the corpus's own directory, as always. With a name, "
-                  "Filter, Tune, Train and Measure work under <corpus>/treatments/<name>/, which has its own "
-                  "settings file; the raw database is shared and acquired once. Filter the 1-grams (a Davies "
-                  "corpus's tokens) under the same name first: a treatment's n-grams are filtered against its "
-                  "own vocabulary. Typing a new name here and saving starts a treatment from the settings in view."),
+                  "(two projects, two sets of rules). With a name, Filter, Tune, Train and Measure work under "
+                  "<corpus>/treatments/<name>/, which has its own settings file; the raw database is shared and "
+                  "acquired once. Filter the 1-grams (a Davies corpus's tokens) under the same name first: a "
+                  "treatment's n-grams are filtered against its own vocabulary. In the UI: New treatment, on the "
+                  "corpus bar."),
     "source_dir": ("The corpus's own directory as distributed: the one that holds its wlp/ and text/ folders "
                    "(for COHA, the folder with text_1810s_*.zip under text/). It is only read."),
     "genres": ("Keep only documents of these genres (COHA: fic, mag, news, nf). Empty = all. The choice is fixed "

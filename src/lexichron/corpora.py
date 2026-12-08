@@ -185,6 +185,17 @@ class CorpusInfo:
     vocabulary: bool = True         # the vocabulary its filter uses by default exists (2-5-grams: the
                                     # unigrams'; a Davies corpus's sentences: its tokens'); True where none is needed
     treatment: Optional[str] = None  # the named treatment this is, or None: the corpus directory's own files
+    processed: bool = False         # <N>grams_processed.db exists: what filtering the 1-grams makes (they are
+                                    # not pivoted: their filter builds the vocabulary)
+    treatments: tuple = ()          # for the corpus's own entry: the names of its treatments
+
+    @property
+    def raw_only(self) -> bool:
+        """The corpus's own entry when nothing in its directory is filtered
+        and it has treatments: the raw database they share, where Acquire's
+        settings live, and not an unfiltered corpus waiting to be filtered."""
+        return bool(self.treatments) and not self.treatment and not (self.pivoted or self.processed
+                                                                     or self.searches or self.ensembles)
 
     @property
     def label(self) -> str:
@@ -196,6 +207,8 @@ class CorpusInfo:
 
     @property
     def _treated(self) -> str:
+        if self.raw_only:
+            return " · raw corpus"
         return f" · treatment {self.treatment}" if self.treatment else ""
 
     @property
@@ -204,8 +217,16 @@ class CorpusInfo:
         if not self.database and not self.pivoted:
             return "new: nothing acquired yet"
         parts = ["acquired" if self.database else "no database"]
+        if self.raw_only:
+            k = len(self.treatments)
+            parts.append(f"the raw database of {k} treatment{'s' if k != 1 else ''} ({', '.join(self.treatments)})")
+            return " · ".join(parts)
         if self.source == "davies" and self.unit == "tokens":
             parts.append("filtered: the vocabulary is built" if self.pivoted else "not filtered: no vocabulary yet")
+        elif self.source == "ngrams" and self.ngram_size == 1 and not self.pivoted:
+            # The 1-grams' filter writes the processed database and the vocabulary, not a
+            # pivoted one; reading only the latter called every filtered unigram corpus unfiltered.
+            parts.append("filtered: the vocabulary is built" if self.processed else "not filtered: no vocabulary yet")
         elif not self.pivoted and not self.vocabulary:
             # Filter is offered all the same: the stage refuses to filter against a
             # vocabulary that is not there, and this says beforehand what it will ask for.
@@ -249,7 +270,8 @@ def corpus_info(root: str | Path, release: Optional[str], name: str, ngram_size:
                           # the tokens are filtered into a vocabulary, the sentences into the pivoted database
                           pivoted=_is_db(layout.processed_db if tokens else layout.training_db),
                           searches=searches, ensembles=ensembles, source="davies", unit=unit,
-                          vocabulary=tokens or layout.shared_vocabulary.is_file(), treatment=layout.treatment)
+                          vocabulary=tokens or layout.shared_vocabulary.is_file(), treatment=layout.treatment,
+                          treatments=() if layout.treatment else tuple(list_treatments(layout.raw_dir)))
     n = int(ngram_size)
     layout = corpus_layout(root, n, release, name, treatment=treatment)
     db, d = layout.raw_db, layout.dir
@@ -262,7 +284,9 @@ def corpus_info(root: str | Path, release: Optional[str], name: str, ngram_size:
                       settings=settings if settings.is_file() else None,
                       database=_is_db(db), pivoted=_is_db(layout.training_db),
                       searches=searches, ensembles=ensembles,
-                      vocabulary=n == 1 or layout.shared_vocabulary.is_file(), treatment=layout.treatment)
+                      vocabulary=n == 1 or layout.shared_vocabulary.is_file(), treatment=layout.treatment,
+                      processed=_is_db(layout.processed_db),
+                      treatments=() if layout.treatment else tuple(list_treatments(layout.raw_dir)))
 
 
 def scan_corpora(root: str | Path) -> List[CorpusInfo]:

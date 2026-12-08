@@ -213,6 +213,13 @@ def build_call(
     elif corpus.get("unit") is not None:
         raise ConfigError("corpus.unit belongs to a Davies corpus (corpus.source: davies); an n-gram corpus "
                           "has corpus.ngram_size")
+    if stage == "acquire" and str(corpus.get("treatment") or "").strip():
+        # Acquire makes the raw database, which every treatment of the corpus shares: its
+        # settings belong to the corpus, and run from a treatment's file they would look
+        # like that treatment's own (and its log and batch script would land there).
+        raise ConfigError(f"corpus.treatment is set ({corpus['treatment']}), and Acquire is not part of a treatment: "
+                          f"it builds the raw database every treatment shares. Run it from the corpus's own settings "
+                          f"file, the lexichron.yaml beside the raw database (no corpus.treatment)")
     for key, value in corpus.items():
         if key not in CORPUS_KEY_MAP:
             raise ConfigError(

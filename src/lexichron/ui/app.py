@@ -522,6 +522,67 @@ class NewCorpus(ModalScreen[Optional[Dict[str, Any]]]):
                       "ngram_size": int(str(size))})
 
 
+class NewTreatment(ModalScreen[Optional[str]]):
+    """A name for a new treatment of the corpus in view. Dismisses with the
+    name, or None."""
+
+    DEFAULT_CSS = """
+    NewTreatment { align: center middle; }
+    NewTreatment > Vertical { width: 84; height: auto; border: thick $accent; background: $surface; padding: 1 2; }
+    NewTreatment #nt-title { text-style: bold; color: $accent; }
+    NewTreatment #nt-note, NewTreatment #nt-error { color: $text-muted; margin: 1 0; height: auto; }
+    NewTreatment #nt-error { color: $warning; }
+    NewTreatment .row { height: auto; margin-bottom: 1; }
+    NewTreatment .row Label { width: 18; }
+    NewTreatment .row Input { width: 1fr; }
+    NewTreatment #nt-buttons { height: auto; align-horizontal: right; }
+    NewTreatment Button { margin-left: 1; }
+    """
+    BINDINGS = [("escape", "cancel", "Back")]
+
+    def __init__(self, corpus: str, existing: List[str], copies: Optional[str], vocabulary_first: str = "") -> None:
+        super().__init__()
+        self.corpus, self.existing, self.copies, self.vocabulary_first = corpus, list(existing), copies, vocabulary_first
+
+    def compose(self) -> ComposeResult:
+        start = (f"It starts as a copy of the settings in view (treatment {self.copies})." if self.copies
+                 else "It starts from the stages' default settings.")
+        have = f" This corpus has: {', '.join(self.existing)}." if self.existing else ""
+        with Vertical():
+            yield Static(f"New treatment of {self.corpus}", id="nt-title")
+            yield Static("A treatment is a named version of the filtered corpus: its own Filter settings, pivoted "
+                         "database, searches and ensembles, under treatments/<name>/. The raw database is shared. "
+                         f"{start}{have}{self.vocabulary_first}", id="nt-note")
+            with Horizontal(classes="row"):
+                yield Label("Name")
+                yield Input(id="nt-name", compact=True, placeholder="letters, digits, - and _ (often the project's name)")
+            yield Static("", id="nt-error")
+            with Horizontal(id="nt-buttons"):
+                yield Button("Cancel", id="nt-cancel")
+                yield Button("Create", id="nt-create", variant="primary")
+
+    def on_mount(self) -> None:
+        self.query_one("#nt-name", Input).focus()
+
+    @on(Button.Pressed, "#nt-cancel")
+    def action_cancel(self) -> None:
+        self.dismiss(None)
+
+    @on(Input.Submitted, "#nt-name")
+    @on(Button.Pressed, "#nt-create")
+    def _create(self) -> None:
+        from lexichron.corpora import check_treatment
+        try:
+            name = check_treatment(self.query_one("#nt-name", Input).value)
+        except ValueError as exc:
+            self.query_one("#nt-error", Static).update(str(exc).capitalize() + ".")
+            return
+        if name is None:
+            self.query_one("#nt-error", Static).update("Give the treatment a name.")
+            return
+        self.dismiss(name)
+
+
 MULTIGRAM_WORDS = 5          # fields per sequence: the longest n-gram Google publishes
 
 # The Acquire form for a Davies corpus (see LexichronApp.__init__).
@@ -1048,6 +1109,9 @@ class LexichronApp(App):
         stub = (self.config.get("corpus") or {}).get("db_path_stub")
         self._root_initial = str(stub) if stub else str(last_root() or "")
         self._corpus_infos: Dict[str, CorpusInfo] = {}
+        # Acquire belongs to the raw corpus: pressing it on a treatment opens the corpus's own
+        # entry, and this is the treatment to come back to when another stage is chosen.
+        self._return_treatment: Optional[str] = None
         self._listed_dir: Optional[Path] = None
         self._selecting = False
         self._populating = False
@@ -1166,6 +1230,7 @@ class LexichronApp(App):
                             placeholder="corpus directory, e.g. /scratch/<you>/NLP_corpora/Google_Books")
                 yield Select([], allow_blank=True, id="corpus-select", compact=True, prompt="(corpora found there)")
                 yield Button("New corpus", id="corpus-new", compact=True)
+                yield Button("New treatment", id="treatment-new", compact=True, disabled=True)
             yield Static("", id="corpus-state")
         # The stage is chosen once, above the tabs: Settings, Run and Submit
         # act on it, and it stays in view whichever tab is open.
@@ -1454,6 +1519,24 @@ class LexichronApp(App):
             self.select_stage(stage)
 
     def select_stage(self, stage: str) -> None:
+        treatment = (self.config.get("corpus") or {}).get("treatment")
+        if stage == "acquire" and treatment:
+            # Acquire makes the raw database every treatment shares: its settings, log and
+            # batch script are the corpus's, beside that database, not this treatment's.
+            base = self._current_info(treatment=None)
+            if base is not None:
+                self._open_corpus(base, stage="acquire")
+                self._return_treatment = str(treatment)
+                self._refresh_preview()
+                self.notify(f"Acquire belongs to the raw corpus, which every treatment shares: showing its "
+                            f"settings. Choosing another stage goes back to treatment {treatment}.")
+                return
+        elif stage != "acquire" and self._return_treatment and not treatment:
+            back = self._current_info(treatment=self._return_treatment)
+            if back is not None and back.dir.is_dir():
+                self._open_corpus(back, stage=stage)
+                self._refresh_preview()
+                return
         self._show_stage(stage)
         self._refresh_preview()
 
@@ -1580,6 +1663,8 @@ class LexichronApp(App):
                     vals.pop("unit", None)
             if vals:
                 cfg[_yaml_section(sec.name)] = vals
+        if (cfg.get("corpus") or {}).get("treatment"):
+            cfg.pop("acquire", None)        # Acquire's settings are the corpus's, beside the raw database
         return cfg
 
     def _refresh_preview(self) -> None:
@@ -2007,8 +2092,10 @@ class LexichronApp(App):
             self._refresh_preview()
 
     # -- the corpus bar -------------------------------------------------------------
-    def _current_info(self) -> Optional[CorpusInfo]:
-        c = self.config.get("corpus") or {}
+    def _current_info(self, **override) -> Optional[CorpusInfo]:
+        """The corpus the settings describe; ``treatment=`` asks for another
+        treatment of it (None: the corpus's own entry)."""
+        c = dict(self.config.get("corpus") or {}, **override)
         n = c.get("ngram_size") or (self.config.get(self.stage) or {}).get("ngram_size")
         try:
             if self._source() == "davies":
@@ -2067,6 +2154,11 @@ class LexichronApp(App):
                 state += " · the raw database is the corpus's, shared by its treatments"
         self.query_one("#corpus-state", Static).update(state)
         self.query_one("#corpus-line", Static).update(line)
+        new = self.query_one("#treatment-new", Button)
+        new.disabled = info is None or not info.database
+        new.tooltip = ("Another version of this corpus, filtered its own way" if not new.disabled else
+                       "A treatment is a way of filtering a corpus that has been acquired: choose a corpus and "
+                       "run Acquire first")
         pre = stage_prerequisites(info)
         for name, (_, desc) in STAGES.items():
             btn = self.query_one(f"#stage-btn-{name}", Button)
@@ -2094,6 +2186,47 @@ class LexichronApp(App):
     def _corpus_new_pressed(self) -> None:
         root = self.query_one("#corpus-root", Input).value.strip()
         self.push_screen(NewCorpus(root), lambda d: self._start_new_corpus(d) if d else None)
+
+    @on(Button.Pressed, "#treatment-new")
+    def _treatment_new_pressed(self) -> None:
+        base = self._current_info(treatment=None)
+        if base is None:
+            return
+        current = (self.config.get("corpus") or {}).get("treatment")
+        first = ""
+        if base.source == "davies" and base.unit != "tokens" or base.source == "ngrams" and base.ngram_size > 1:
+            what = "tokens" if base.source == "davies" else "1-grams"
+            first = (f" Its n-grams are filtered against the vocabulary of the same treatment of the {what}: "
+                     f"make that one first, under the same name.")
+        self.push_screen(NewTreatment(base.label.replace(" · raw corpus", ""), list(base.treatments),
+                                      str(current) if current else None, first),
+                         lambda name: self._start_new_treatment(name) if name else None)
+
+    def _start_new_treatment(self, name: str) -> None:
+        """Create treatment ``name`` of the corpus in view and open it on
+        Filter, where a treatment begins. Its settings file is written at
+        once (that is what makes the treatment exist): a copy of the
+        settings in view when those are a treatment's, without Acquire's,
+        which are the corpus's."""
+        info = self._current_info(treatment=name)
+        if info is None:
+            return
+        if info.dir.is_dir():
+            self._open_corpus(info, stage="filter")
+            self._refresh_preview()
+            self.notify(f"Treatment {name} exists already; opened it")
+            return
+        try:
+            cfg = self._collect()
+        except ConfigError as exc:
+            self.notify(f"Fix this first: {exc}", severity="error")
+            return
+        cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in cfg.items() if k != "acquire"}
+        cfg.setdefault("corpus", {})["treatment"] = name
+        self._write_settings(cfg, info.dir / SETTINGS_FILENAME)
+        self._open_corpus(self._current_info(treatment=name) or info, stage="filter")
+        self._refresh_preview()
+        self.notify(f"New treatment {name}: set its Filter settings, then Run or Submit")
 
     def _start_new_corpus(self, ident: Dict[str, Any]) -> None:
         info = corpus_info(ident["db_path_stub"], ident.get("release"), ident["name"], ident.get("ngram_size"),
@@ -2132,12 +2265,15 @@ class LexichronApp(App):
                 cfg["corpus"]["treatment"] = info.treatment
             self.explicit_project = None
         self.reopened = False
+        self._return_treatment = None
         self.config = cfg
         self.loaded_dir = info.dir
         self._saved_slurm = dict(cfg.get("slurm") or {})
         self._populate_form(cfg)
         pre = stage_prerequisites(info)
         wanted = stage or self.stage
+        if info.treatment and wanted == "acquire":
+            wanted = "filter"               # Acquire is the raw corpus's; a treatment begins at Filter
         if pre.get(wanted):
             wanted = next(name for name in STAGES if not pre.get(name))
         self._show_stage(wanted)
