@@ -71,8 +71,10 @@ in the image; tests create their own.
    `CITATION.cff` (and `date-released`), and the version strings in the README.
 2. Commit to `main`, tag `vX.Y.Z`, push the tag.
 3. CI builds the image, runs the tests inside it, and publishes
-   `ghcr.io/eric-d-knowles/lexichron:X.Y.Z` and `:latest`. A manual
-   workflow run publishes an image under the tag you give it, never `latest`.
+   `ghcr.io/eric-d-knowles/lexichron:X.Y.Z` and `:latest`, then creates the
+   GitHub Release for the tag (notes: the commits since the previous
+   release). A manual workflow run publishes an image under the tag you
+   give it, never `latest`, and makes no release.
 
 ## Design decisions that are settled
 
@@ -107,6 +109,13 @@ in the image; tests create their own.
   against a vocabulary made under other rules has to be asked for
   (`vocabulary`). Differences fixed at Acquire (token type, combined
   multigrams, genres) are not treatments; they need their own database.
+  Acquire's settings are the corpus's, in the `lexichron.yaml` beside the
+  raw database: a treatment's file has no `acquire` section, `build_call`
+  refuses Acquire when `corpus.treatment` is set, and in the UI pressing
+  Acquire on a treatment opens the corpus's own entry (listed as its *raw
+  corpus* when its directory holds nothing filtered) and another stage goes
+  back. The form's corpus fields are hidden (`#corpus-fields`), so the
+  only way to name a treatment in the UI is New treatment on the corpus bar.
 - **The corpus identifier is `corpus.name`**, for every source (it was
   `language`; old files and `--set corpus.language=` are migrated on load).
   The UI's tables key a corpus field as `corpus.<key>` first because tune,
@@ -200,7 +209,12 @@ in the image; tests create their own.
   For anything longer, write a batch script (`write_sbatch`, or the UI's Submit
   tab) and `sbatch` it; inside a job `$SLURM_CPUS_PER_TASK` sets the workers.
 - Corpora live under `/scratch/edk202/NLP_corpora/Google_Books/`; the working
-  corpus is `eng-us`, release `20200217`, 5-grams, tagged tokens only. The
+  corpus is `eng-us`, release `20200217`, 5-grams, tagged tokens only. Since
+  2026-12-08 its filtered files, searches and ensembles are the treatment
+  `occfem_bidir2` (`.../eng-us/<N>gram_files/treatments/occfem_bidir2/`,
+  moved there by hand at Eric's request; he wants no untreated corpora of
+  his own). The combined-English `eng` corpus and the COHA databases were
+  deleted the day before on his word. The
   ensemble `training_run1` is the tuning search's axis pick, 100 dims, window
   5, min count 1, 10 epochs, skip-gram, `none` weighting (40 corpus × 2 seed
   replicates). For the occupation-gender project the valence yardstick

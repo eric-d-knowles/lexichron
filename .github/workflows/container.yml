@@ -5,7 +5,9 @@ name: Build container image
 #
 #   - On a version tag (v0.2.0): publish ghcr.io/<owner>/lexichron:0.2.0 and
 #     move the "latest" tag to it. The tag must match the version declared in
-#     pyproject.toml, otherwise the build fails early.
+#     pyproject.toml, otherwise the build fails early. Once the image is
+#     published, a GitHub Release is made for the tag, so the Releases page
+#     follows the tags (it had stopped at the last one made by hand).
 #   - Manual run (Actions tab -> "Run workflow"): publish the current commit as
 #     ghcr.io/<owner>/lexichron:<tag> (default "dev") for testing, without
 #     touching "latest". Use a distinct tag to keep several test images.
@@ -28,7 +30,7 @@ env:
   BASE_IMAGE: python:3.11-slim-bookworm
 
 permissions:
-  contents: read
+  contents: write          # the release step creates a GitHub Release
   packages: write
 
 jobs:
@@ -194,3 +196,39 @@ jobs:
           name: lexichron-${{ steps.meta.outputs.version }}.sif
           path: lexichron.sif
           retention-days: 7
+
+      - name: Create the GitHub release
+        # Last, and only for a version tag: a release then always has a tested,
+        # published image behind it. The notes are the first lines of the
+        # commits since the previous release; if they cannot be listed,
+        # GitHub's generated notes are used instead.
+        if: steps.meta.outputs.publish_latest == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          VERSION="${{ steps.meta.outputs.version }}"
+          IMAGE="${{ steps.meta.outputs.image }}"
+          if gh release view "v${VERSION}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "release v${VERSION} exists already"; exit 0
+          fi
+          PREV=$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+          {
+            echo "Image: \`oras://${IMAGE}:${VERSION}\`"
+            echo
+            echo "Install or update: \`LEXICHRON_VERSION=${VERSION} bash install.sh\` (see the README)."
+          } > notes.md
+          CHANGES=""
+          if [[ -n "${PREV}" ]]; then
+            CHANGES=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${PREV}...v${VERSION}" \
+              --jq '.commits[].commit.message | split("\n")[0] | "- " + .' 2>/dev/null \
+              | grep -vE '^- (Version [0-9]|Merge )' || true)
+          fi
+          if [[ -n "${CHANGES}" ]]; then
+            { echo; echo "## Changes since ${PREV#v}"; echo; echo "${CHANGES}"; } >> notes.md
+            gh release create "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --title "${VERSION}" \
+              --notes-file notes.md --latest --verify-tag
+          else
+            gh release create "v${VERSION}" --repo "${GITHUB_REPOSITORY}" --title "${VERSION}" \
+              --notes-file notes.md --generate-notes --latest --verify-tag
+          fi
