@@ -30,6 +30,9 @@ HIDDEN = {"progress_path", "write_batch_size", "open_type",   # open_type: write
 
 # Settings most users never touch; shown under a collapsed "Advanced" heading.
 ADVANCED = {"archive_path_stub", "spool_dir", "chunk_entries", "random_seed", "max_unit_tokens",
+            # lists read from a file at run time: for the command line and notebooks. In the UI a
+            # file is imported into the list (the editors' Import), and the settings file holds it.
+            "combined_multigrams_file", "always_include_file",
             "verify_counts", "allow_unparsed_lines",
             # filter
             "text_language",
@@ -230,21 +233,22 @@ HELP: Dict[str, str] = {
                 "the job's CPU count automatically."),
     "overwrite_db": "Delete an existing database first. Off = resume it, skipping files already done.",
     "combined_multigrams": ("Word sequences to turn into one token as the files are read: Edit opens a window "
+                            "(with Import and Export for a text file of one sequence per line) "
                             "with a row per sequence, up to five tokens, and the token they become, which shows as "
                             "the words joined by hyphens until you type something else: working class -> "
                             "working-class; A . I . -> A.I. A sequence matches whatever its capitalization in the "
                             "data unless its row says Match case. Where sequences overlap the longest wins. Only for "
                             "2-grams and larger, and no sequence longer than the n-grams. In the settings file: "
                             "'working class', or 'a . i . => A.I.' (combined_multigrams_case for the exact ones)."),
-    "combined_multigrams_file": ("For a long list: a text file of sequences to combine, one per line, written as "
-                                 "in the settings file ('working class', or 'a . i . => A.I.'). Blank lines and "
-                                 "lines that start with # are skipped. Its sequences are added to those above "
-                                 "and match whatever their capitalization; the file is read when the stage runs."),
-    "always_include_file": ("For a long list: a text file of tokens to keep, one per line. Blank lines and lines "
-                            "that start with # are skipped. Its tokens are added to those above and match "
-                            "whatever their capitalization (list one above with Match case for an exact "
-                            "spelling). The file is read when the stage runs; change it after a run and Resume "
-                            "is refused, as when the list above changes."),
+    "combined_multigrams_file": ("A text file of sequences read each time the stage runs and added to the list "
+                                 "above: one per line ('working class', or 'a . i . => A.I.'), # for comments. "
+                                 "For the command line and scripts. Here, Import in the list's editor is the "
+                                 "usual way: it copies a file's sequences into the list, which the settings "
+                                 "file then holds."),
+    "always_include_file": ("A text file of tokens read each time the stage runs and added to the list above: "
+                            "one per line, # for comments. For the command line and scripts; change the file "
+                            "after a run and Resume is refused. Here, Import in the list's editor is the usual "
+                            "way: it copies a file's tokens into the list, which the settings file then holds."),
     "random_seed": "Seed for shuffling the download order (blank = no shuffle).",
     "open_type": "RocksDB profile. Leave at write:packed24 unless you know why.",
     "chunk_entries": "Entries per spooled chunk. Lower on small allocations, raise on large nodes.",
@@ -284,7 +288,8 @@ HELP: Dict[str, str] = {
     "pivot": "Write the database keyed by year then n-gram (what training reads) instead of by n-gram (what the vocabulary is built from). Blank: off for unigrams and a Davies corpus's tokens, on for longer n-grams and sentences.",
     "vocabulary_top_n": "Use only the first N tokens of the vocabulary file.",
     "always_include": ("Tokens kept whatever the other rules say (the vocabulary, letters only, length, stopwords): "
-                       "Edit opens a window with a row per token. A token is matched by its spelling in the data, "
+                       "Edit opens a window with a row per token, a search box for a long list, and Import and Export for a "
+                       "text file of one token per line. A token is matched by its spelling in the data, "
                        "whatever its capitalization unless the row says Match case (AI keeps AI and not ai). "
                        "Kept tokens are still lowercased and lemmatized like the rest, so list every spelling you "
                        "want (woman does not keep women). Tokens the acquire run combined are kept automatically. "

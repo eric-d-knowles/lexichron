@@ -758,6 +758,186 @@ def multigram_entry(words: List[str], target: str) -> str:
     return text
 
 
+EDITOR_ROWS = 40             # rows a list editor shows at once: a long list is searched, not scrolled
+
+
+class ListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
+    """What the two list editors share, so that a list of hundreds of
+    entries stays usable. The entries are held in ``items``; rows are made
+    only for those that match the search box, ``EDITOR_ROWS`` at most
+    (every row is several widgets, and a thousand of them would crawl).
+    Import adds the entries of a text file, one per line, to the list, and
+    Export writes the list in that form: the settings file is the one place
+    a list is kept, and a file is how one gets in or out of it.
+
+    An item is whatever the editor's row gives as its ``entry()``. A row
+    the user removed, or one that was cleared, leaves the list when the
+    rows are next read back (``_sync``)."""
+
+    CSS_PREFIX = ""              # the ids and classes of the editor: "keep" or "mg"
+    NOUNS = ("entry", "entries")
+    FILE_HINT = "a text file, one entry per line (# for comments)"
+
+    def __init__(self, items: List[Any]) -> None:
+        super().__init__()
+        self.items: List[Any] = list(items) or [self._blank()]
+        self._shown: List[Tuple[int, Any]] = []     # (index in items, its row)
+        self._search = ""
+        self._export_asked: Optional[Path] = None
+
+    # -- what an editor says about its entries
+    def _blank(self) -> Any: raise NotImplementedError
+    def _is_blank(self, item: Any) -> bool: raise NotImplementedError
+    def _row(self, item: Any) -> Any: raise NotImplementedError
+    def _text(self, item: Any) -> str: raise NotImplementedError          # what the search box matches
+    def _key(self, item: Any) -> Any: raise NotImplementedError           # equal for entries that are the same one
+    def _from_line(self, line: str) -> Any: raise NotImplementedError     # ValueError when the line is no entry
+    def _to_line(self, item: Any) -> str: raise NotImplementedError
+    def _match_case(self, item: Any) -> bool: raise NotImplementedError
+
+    # -- the rows
+    def _first_rows(self) -> List[Any]:
+        """The rows the editor opens on (for ``compose``)."""
+        self._shown = [(i, self._row(item)) for i, item in enumerate(self.items[:EDITOR_ROWS])]
+        return [row for _, row in self._shown]
+
+    def _tools(self) -> ComposeResult:
+        """The search box and the count, above the rows."""
+        with Horizontal(classes="le-bar"):
+            yield Input(classes="le-search", compact=True, placeholder=f"search the {self.NOUNS[1]}")
+            yield Static(self._count_text(len(self.items[:EDITOR_ROWS])), classes="le-count")
+
+    def _file_tools(self) -> ComposeResult:
+        """Import and Export, under the rows."""
+        with Horizontal(classes="le-bar"):
+            yield Input(classes="le-path", compact=True, placeholder=self.FILE_HINT)
+            yield Button("Import", classes="le-import", compact=True)
+            yield Button("Export", classes="le-export", compact=True)
+
+    def _sync(self) -> None:
+        """Read the rows back into ``items``, and drop the entries removed
+        or cleared. The rows on screen no longer stand for anything after
+        this: callers show the list again, or close."""
+        for index, row in self._shown:
+            self.items[index] = None if getattr(row, "removed", False) else row.entry()
+        self.items = [item for item in self.items if item is not None and not self._is_blank(item)]
+        self._shown = []
+
+    def _count_text(self, shown: int, matching: Optional[int] = None) -> str:
+        total = sum(1 for item in self.items if not self._is_blank(item))
+        text = f"{total} {self.NOUNS[0] if total == 1 else self.NOUNS[1]}"
+        if matching is None:
+            matching = total
+        if self._search:
+            text += f" · {matching} match"
+        if matching > shown:
+            text += f" · showing {shown}: search to find the others"
+        return text
+
+    async def _show(self) -> None:
+        """Rows for the entries that match the search, the first
+        ``EDITOR_ROWS`` of them."""
+        self._sync()
+        needle = self._search.lower()
+        matching = [(i, item) for i, item in enumerate(self.items) if needle in self._text(item).lower()]
+        if not self.items:
+            self.items = [self._blank()]
+            matching = [(0, self.items[0])] if not needle else []
+        self._shown = [(i, self._row(item)) for i, item in matching[:EDITOR_ROWS]]
+        rows = self.query_one(f"#{self.CSS_PREFIX}-rows")
+        await rows.remove_children()
+        if self._shown:
+            await rows.mount(*[row for _, row in self._shown])
+        self.query_one(".le-count", Static).update(self._count_text(len(self._shown), len(matching)))
+
+    def _note(self, text: str) -> None:
+        self.query_one(f"#{self.CSS_PREFIX}-error", Static).update(text)
+
+    def _add(self) -> Any:
+        row = self._row(self._blank())
+        self.items.append(self._blank())
+        self._shown.append((len(self.items) - 1, row))
+        self.query_one(f"#{self.CSS_PREFIX}-rows").mount(row)
+        return row
+
+    @on(Input.Changed, ".le-search")
+    async def _search_changed(self, event: Input.Changed) -> None:
+        event.stop()
+        self._search = event.value.strip()
+        await self._show()
+
+    def _file(self) -> Optional[Path]:
+        text = self.query_one(".le-path", Input).value.strip()
+        if not text:
+            self._note(f"Give the file's path in the box beside Import: {self.FILE_HINT}.")
+            return None
+        return Path(os.path.expandvars(os.path.expanduser(text)))
+
+    @on(Button.Pressed, ".le-import")
+    async def _import(self, event: Button.Pressed) -> None:
+        event.stop()
+        path = self._file()
+        if path is None:
+            return
+        from ngramprep.utilities.lists import read_list_file
+        try:
+            lines = read_list_file(path, "Import")
+        except (OSError, ValueError) as exc:
+            self._note(str(exc))
+            return
+        self._sync()
+        have = {self._key(item) for item in self.items}
+        new, bad = [], []
+        for line in lines:
+            try:
+                item = self._from_line(line)
+            except ValueError as exc:
+                bad.append(str(exc))
+                continue
+            if self._key(item) not in have:
+                have.add(self._key(item))
+                new.append(item)
+        if bad:                              # a file is taken whole or not at all
+            more = f" (and {len(bad) - 1} more)" if len(bad) > 1 else ""
+            self._note(f"Nothing imported from {path.name}: {bad[0]}{more}. Fix the file and import again.")
+            await self._show()
+            return
+        self.items += new
+        await self._show()
+        already = len(lines) - len(new)
+        self._note(f"Imported {len(new)} of {len(lines)} from {path.name}"
+                   + (f"; {already} were listed already" if already else "") + ". OK keeps them.")
+
+    @on(Button.Pressed, ".le-export")
+    async def _export(self, event: Button.Pressed) -> None:
+        event.stop()
+        path = self._file()
+        if path is None:
+            return
+        self._sync()
+        lines = [self._to_line(item) for item in self.items]
+        exact = sum(1 for item in self.items if self._match_case(item))
+        await self._show()
+        if path.is_dir():
+            self._note(f"{path} is a directory: give a file's path.")
+            return
+        if path.exists() and self._export_asked != path:
+            self._export_asked = path
+            self._note(f"{path} exists. Press Export again to replace it.")
+            return
+        self._export_asked = None
+        try:
+            tmp = path.with_name(path.name + ".part")
+            tmp.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+            tmp.replace(path)
+        except OSError as exc:
+            self._note(f"Could not write {path}: {exc}")
+            return
+        self._note(f"Wrote {len(lines)} to {path}"
+                   + (f". A file has no place for Match case: the {exact} marked so are written as plain "
+                      f"entries" if exact else "") + ".")
+
+
 class MultigramRow(Horizontal):
     """One sequence: five word boxes, an arrow, the token it becomes (which
     follows the words, joined by hyphens, until the user edits it), and
@@ -770,6 +950,7 @@ class MultigramRow(Horizontal):
         self._case = match_case
         self.auto = not target or target == "-".join(w for w in words if w)
         self._filling = False
+        self.removed = False
 
     def compose(self) -> ComposeResult:
         for i, w in enumerate(self._words):
@@ -793,6 +974,13 @@ class MultigramRow(Horizontal):
     def match_case(self) -> bool:
         return bool(self.query_one(".mg-case", Switch).value)
 
+    def entry(self) -> Tuple[List[str], str, bool]:
+        """(words, the token they become, match case). A row whose boxes do
+        not exist yet is what it was made with."""
+        if not self.query(".mg-target"):
+            return [w for w in self._words if w], self._target, self._case
+        return self.words(), self.target(), self.match_case()
+
     @on(Input.Changed, ".mg-word")
     def _word_changed(self) -> None:
         if self.auto:
@@ -808,12 +996,18 @@ class MultigramRow(Horizontal):
     @on(Button.Pressed, ".mg-remove")
     def _remove(self, event: Button.Pressed) -> None:
         event.stop()
+        self.removed = True
         self.remove()
 
 
-class MultigramEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
+class MultigramEditor(ListEditor):
     """The sequences Acquire combines into single tokens, a row each.
-    Dismisses with (settings entry, match case) pairs, or None on Cancel."""
+    Dismisses with (settings entry, match case) pairs, or None on Cancel.
+    An item is (words, the token they become, match case)."""
+
+    CSS_PREFIX = "mg"
+    NOUNS = ("sequence", "sequences")
+    FILE_HINT = "a text file, one sequence per line: working class, or a . i . => A.I. (# for comments)"
 
     DEFAULT_CSS = """
     MultigramEditor { align: center middle; }
@@ -831,12 +1025,48 @@ class MultigramEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
     MultigramEditor .mg-remove { min-width: 3; }
     MultigramEditor #mg-buttons { height: auto; align-horizontal: right; }
     MultigramEditor Button { margin-left: 1; }
+
+    MultigramEditor .le-bar { height: 1; margin-bottom: 1; }
+    MultigramEditor .le-search { width: 30; margin-right: 2; }
+    MultigramEditor .le-count { width: 1fr; color: $text-muted; }
+    MultigramEditor .le-path { width: 1fr; margin-right: 1; }
     """
     BINDINGS = [("escape", "cancel", "Back")]
 
     def __init__(self, entries: List[Tuple[str, bool]]) -> None:
-        super().__init__()
         self.entries = list(entries or [])
+        super().__init__([(words, target, match_case) for (entry, match_case) in self.entries
+                          for words, target in multigram_rows([entry])])
+
+    def _blank(self) -> Any:
+        return ([], "", False)
+
+    def _is_blank(self, item: Any) -> bool:
+        return not item[0]
+
+    def _row(self, item: Any) -> "MultigramRow":
+        return MultigramRow(item[0], item[1], item[2])
+
+    def _text(self, item: Any) -> str:
+        return " ".join(item[0]) + " " + item[1]
+
+    def _key(self, item: Any) -> Any:
+        words = " ".join(item[0])
+        return (words, True) if item[2] else (words.lower(), False)
+
+    def _from_line(self, line: str) -> Any:
+        words, target = parse_multigram_entry(line)
+        if len(words) < 2:
+            raise ValueError(f"'{line}' is one word, and a sequence is at least two")
+        if len(words) > MULTIGRAM_WORDS:
+            raise ValueError(f"'{line}' has {len(words)} words, and no n-gram is longer than {MULTIGRAM_WORDS}")
+        return (words, target or "", False)
+
+    def _to_line(self, item: Any) -> str:
+        return multigram_entry(item[0], item[1])
+
+    def _match_case(self, item: Any) -> bool:
+        return bool(item[2])
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -847,11 +1077,10 @@ class MultigramEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
                          "A . I . gives A-.-I-. unless you make it A.I. A sequence matches whatever its "
                          "capitalization in the data unless its row says Match case; the token is written as you "
                          "give it here.", id="mg-note")
+            yield from self._tools()
             with VerticalScroll(id="mg-rows"):
-                rows = [(words, target, match_case) for (entry, match_case) in self.entries
-                        for words, target in multigram_rows([entry])] or [([], "", False)]
-                for words, target, match_case in rows:
-                    yield MultigramRow(words, target, match_case)
+                yield from self._first_rows()
+            yield from self._file_tools()
             yield Static("", id="mg-error")
             with Horizontal(id="mg-buttons"):
                 yield Button("Add a sequence", id="mg-add", compact=True)
@@ -860,8 +1089,7 @@ class MultigramEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
 
     @on(Button.Pressed, "#mg-add")
     def _add(self) -> None:
-        row = MultigramRow([], "")
-        self.query_one("#mg-rows").mount(row)
+        row = super()._add()
         row.call_after_refresh(lambda: row.query(".mg-word").first().focus())   # its boxes exist after the mount
 
     @on(Button.Pressed, "#mg-cancel")
@@ -870,17 +1098,13 @@ class MultigramEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
 
     @on(Button.Pressed, "#mg-ok")
     def _ok(self) -> None:
-        entries: List[Tuple[str, bool]] = []
-        for row in self.query(MultigramRow):
-            words = row.words()
-            if not words:
-                continue                                        # an empty row is nothing
-            if len(words) < 2:
-                self.query_one("#mg-error", Static).update(
-                    f"'{words[0]}' is one word: a sequence needs at least two tokens, or clear the row.")
+        for _, row in self._shown:                              # checked before the rows are read back,
+            words = row.entry()[0]                              # so that the one at fault is still on screen
+            if len(words) == 1 and not row.removed:
+                self._note(f"'{words[0]}' is one word: a sequence needs at least two tokens, or clear the row.")
                 return
-            entries.append((multigram_entry(words, row.target()), row.match_case()))
-        self.dismiss(entries)
+        self._sync()
+        self.dismiss([(multigram_entry(words, target), match_case) for words, target, match_case in self.items])
 
 
 class MultigramField(Horizontal):
@@ -949,6 +1173,7 @@ class KeepRow(Horizontal):
     def __init__(self, token: str, match_case: bool, **kwargs) -> None:
         super().__init__(classes="keep-row", **kwargs)
         self._token, self._case = token, match_case
+        self.removed = False
 
     def compose(self) -> ComposeResult:
         yield Input(value=self._token, classes="keep-token", compact=True, placeholder="token as spelled in the data")
@@ -957,17 +1182,24 @@ class KeepRow(Horizontal):
         yield Button("✕", classes="keep-remove", compact=True)
 
     def entry(self) -> Tuple[str, bool]:
+        if not self.query(".keep-token"):                       # its boxes do not exist yet: as it was made
+            return self._token, self._case
         return self.query_one(".keep-token", Input).value.strip(), bool(self.query_one(".keep-case", Switch).value)
 
     @on(Button.Pressed, ".keep-remove")
     def _remove(self, event: Button.Pressed) -> None:
         event.stop()
+        self.removed = True
         self.remove()
 
 
-class KeepListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
+class KeepListEditor(ListEditor):
     """The tokens Filter keeps whatever its rules say, a row each. Dismisses
     with (token, match case) pairs, or None on Cancel."""
+
+    CSS_PREFIX = "keep"
+    NOUNS = ("token", "tokens")
+    FILE_HINT = "a text file, one token per line (# for comments)"
 
     DEFAULT_CSS = """
     KeepListEditor { align: center middle; }
@@ -983,13 +1215,44 @@ class KeepListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
     KeepListEditor .keep-remove { min-width: 3; }
     KeepListEditor #keep-buttons { height: auto; align-horizontal: right; }
     KeepListEditor Button { margin-left: 1; }
+
+    KeepListEditor .le-bar { height: 1; margin-bottom: 1; }
+    KeepListEditor .le-search { width: 30; margin-right: 2; }
+    KeepListEditor .le-count { width: 1fr; color: $text-muted; }
+    KeepListEditor .le-path { width: 1fr; margin-right: 1; }
     """
     BINDINGS = [("escape", "cancel", "Back")]
 
     def __init__(self, entries: List[Tuple[str, bool]], handed: Optional[List[str]] = None) -> None:
-        super().__init__()
         self.entries = list(entries or [])
         self.handed = list(handed or [])
+        super().__init__(self.entries)
+
+    def _blank(self) -> Any:
+        return ("", False)
+
+    def _is_blank(self, item: Any) -> bool:
+        return not item[0]
+
+    def _row(self, item: Any) -> "KeepRow":
+        return KeepRow(item[0], item[1])
+
+    def _text(self, item: Any) -> str:
+        return item[0]
+
+    def _key(self, item: Any) -> Any:
+        return (item[0], True) if item[1] else (item[0].lower(), False)
+
+    def _from_line(self, line: str) -> Any:
+        if len(line.split()) != 1:
+            raise ValueError(f"'{line}' has a space, and a token is one word")
+        return (line, False)
+
+    def _to_line(self, item: Any) -> str:
+        return item[0]
+
+    def _match_case(self, item: Any) -> bool:
+        return bool(item[1])
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -1002,9 +1265,10 @@ class KeepListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
                 note += (f" Kept without listing, from the acquire run that combined them: "
                          f"{', '.join(self.handed)}.")
             yield Static(note, id="keep-note")
+            yield from self._tools()
             with VerticalScroll(id="keep-rows"):
-                for token, match_case in self.entries or [("", False)]:
-                    yield KeepRow(token, match_case)
+                yield from self._first_rows()
+            yield from self._file_tools()
             yield Static("", id="keep-error")
             with Horizontal(id="keep-buttons"):
                 yield Button("Add a token", id="keep-add", compact=True)
@@ -1013,8 +1277,7 @@ class KeepListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
 
     @on(Button.Pressed, "#keep-add")
     def _add(self) -> None:
-        row = KeepRow("", False)
-        self.query_one("#keep-rows").mount(row)
+        row = super()._add()
         row.call_after_refresh(lambda: row.query_one(".keep-token", Input).focus())
 
     @on(Button.Pressed, "#keep-cancel")
@@ -1023,18 +1286,13 @@ class KeepListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
 
     @on(Button.Pressed, "#keep-ok")
     def _ok(self) -> None:
-        entries: List[Tuple[str, bool]] = []
-        for row in self.query(KeepRow):
-            token, match_case = row.entry()
-            if not token:
-                continue
-            if " " in token:
-                self.query_one("#keep-error", Static).update(
-                    f"'{token}' has a space: a token is one word (combine words at the Acquire stage).")
+        for _, row in self._shown:                              # checked before the rows are read back,
+            token = row.entry()[0]                              # so that the one at fault is still on screen
+            if " " in token and not row.removed:
+                self._note(f"'{token}' has a space: a token is one word (combine words at the Acquire stage).")
                 return
-            if (token, match_case) not in entries:
-                entries.append((token, match_case))
-        self.dismiss(entries)
+        self._sync()
+        self.dismiss(list(dict.fromkeys(self.items)))
 
 
 class KeepListField(Horizontal):

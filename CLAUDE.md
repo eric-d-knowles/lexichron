@@ -126,13 +126,22 @@ in the image; tests create their own.
   line and Python still take a settings file with no treatment, and a
   corpus filtered that way is shown as *(unnamed)* and works as before;
   do not move the rule into `build_call` or the stages.
-- **Long lists can be files** (`always_include_file` for Filter,
-  `combined_multigrams_file` for Acquire; `ngramprep/utilities/lists.py`):
-  one entry per line, `#` lines and blank lines skipped, added to the list
-  in the settings. The stage reads the file, and so does the command line
-  before calling it (`merge_list_files`), because the provenance record
-  must hold the entries and not only the path: the filter learns which
-  tokens an acquire run combined from that record.
+- **A list lives in the settings file; a file is how one gets in or out.**
+  The UI's list editors (`ListEditor` in `ui/app.py`, the base of
+  `KeepListEditor` and `MultigramEditor`) import a text file into the list
+  and export the list to one: one entry per line, `#` lines and blank lines
+  skipped (`ngramprep/utilities/lists.py`). The editors hold the list as a
+  model and make rows only for what the search matches (`EDITOR_ROWS`), so
+  hundreds of entries stay usable; read rows back with `_sync` before
+  touching `items`. `always_include_file` (Filter) and
+  `combined_multigrams_file` (Acquire) read a file at run time instead, for
+  the command line and notebooks; they are Advanced on the form, not
+  hidden, because a save drops settings the form has no field for. The
+  stage reads such a file, and so does the command line before calling it
+  (`merge_list_files`), because the provenance record must hold the
+  entries and not only the path: the filter learns which tokens an acquire
+  run combined from that record. Do not make the UI write these paths: a
+  treatment's settings file is its full record.
 - **The corpus identifier is `corpus.name`**, for every source (it was
   `language`; old files and `--set corpus.language=` are migrated on load).
   The UI's tables key a corpus field as `corpus.<key>` first because tune,

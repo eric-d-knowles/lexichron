@@ -43,7 +43,7 @@ filter:
   bin_size: 1                  # 5 = five-year bins
   # vocabulary: ...            # default for 2-5-grams: this corpus's 1grams_processed.db/whitelist.txt
   # always_include: [he, she, his, her]
-  # always_include_file: keep.txt   # a long list: one token per line, # for comments
+  # always_include_file: keep.txt   # read at each run, for scripted use (in the UI, import the file into the list)
   # pivot: true               # year-keyed database for training; default: 2-5-grams only
   # output_vocabulary: true    # write <database>/whitelist.txt; default: unigrams only
   output_vocabulary_top_n: 30000

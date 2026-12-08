@@ -85,16 +85,141 @@ def test_acquire_reads_its_sequences_from_a_file_before_anything_else(tmp_path):
     assert not (tmp_path / "corpora").exists()
 
 
-def test_the_form_has_a_file_field_beside_each_list():
+def test_the_file_settings_are_advanced_on_the_form():
+    """In the UI a file is imported into the list; the settings that read
+    one at run time are for the command line, and sit under Advanced (shown,
+    so that a file which has one is saved with it)."""
     pytest.importorskip("textual")
     from lexichron.cli import _resolve, stage_entry
     from lexichron.ui.schema import stage_sections
     sections = [stage_sections(_resolve(stage_entry(name)), name)[1] for name in ("acquire", "filter")]
-    fields = {s.name: [f.name for f in s.fields] for s in sections}
     by_name = {(s.name, f.name): f for s in sections for f in s.fields}
-    a, f = fields["acquire"], fields["filter"]
-    assert a.index("combined_multigrams_file") == a.index("combined_multigrams") + 1
-    assert f.index("always_include_file") == f.index("always_include") + 1
-    assert by_name[("acquire", "combined_multigrams_file")].kind == "path"
-    assert by_name[("filter", "always_include_file")].kind == "path"
+    for key in (("acquire", "combined_multigrams_file"), ("filter", "always_include_file")):
+        assert by_name[key].kind == "path" and by_name[key].advanced
     assert by_name[("filter", "always_include_file")].label == "Always keep file"
+    assert not by_name[("filter", "always_include")].advanced
+
+
+def test_a_long_keep_list_is_searched_and_a_file_is_imported_into_it(tmp_path, monkeypatch):
+    pytest.importorskip("textual")
+    import asyncio
+    from textual.widgets import Button, Input, Static
+    from lexichron.ui.app import EDITOR_ROWS, KeepListEditor, KeepRow, LexichronApp
+    monkeypatch.setenv("LEXICHRON_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr("lexichron.ui.app.slurm_backend", lambda: None)
+    tokens = [(f"word{i:03d}", False) for i in range(300)] + [("AI", True)]
+    listed = tmp_path / "more.txt"
+    listed.write_text("# pronouns\nhe\nshe\nWORD007\n")            # one is on the list already, in another case
+    out = tmp_path / "out.txt"
+    result = []
+
+    async def scenario():
+        app = LexichronApp(None)
+        async with app.run_test(size=(160, 50)) as pilot:
+            await pilot.pause()
+            app.push_screen(KeepListEditor(tokens), result.append)
+            await pilot.pause()
+            ed = app.screen
+            count = lambda: str(ed.query_one(".le-count", Static).content)
+            note = lambda: str(ed.query_one("#keep-error", Static).content)
+            # a row is several widgets: only the first are made, and the count says so
+            assert len(ed.query(KeepRow)) == EDITOR_ROWS
+            assert count() == f"301 tokens · showing {EDITOR_ROWS}: search to find the others"
+            # the search finds an entry far down the list; an edit made there is kept when the search changes
+            ed.query_one(".le-search", Input).value = "word29"
+            await pilot.pause()
+            rows = list(ed.query(KeepRow))
+            assert [r.entry()[0] for r in rows] == [f"word29{i}" for i in range(10)] and count() == "301 tokens · 10 match"
+            rows[3].query_one(".keep-token", Input).value = "changed"
+            rows[4].query_one(".keep-remove", Button).press()
+            await pilot.pause()
+            ed.query_one(".le-search", Input).value = "AI"
+            await pilot.pause()
+            assert [r.entry() for r in ed.query(KeepRow)] == [("AI", True)] and count() == "300 tokens · 1 match"
+            # Import adds a file's tokens to the list, less those on it already
+            ed.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert "Give the file's path" in note()
+            ed.query_one(".le-path", Input).value = str(tmp_path / "absent.txt")
+            ed.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert "no file at" in note()
+            ed.query_one(".le-path", Input).value = str(listed)
+            ed.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert note() == "Imported 2 of 3 from more.txt; 1 were listed already. OK keeps them."
+            assert count().startswith("302 tokens")
+            # a file with a line that is no token is not taken in part
+            bad = tmp_path / "bad.txt"
+            bad.write_text("they\nworking class\n")
+            ed.query_one(".le-path", Input).value = str(bad)
+            ed.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert note().startswith("Nothing imported from bad.txt: 'working class' has a space") and count().startswith("302")
+            # Export writes the list in the same form, and says what a file cannot hold
+            ed.query_one(".le-path", Input).value = str(out)
+            ed.query_one(".le-export", Button).press()
+            await pilot.pause()
+            assert note() == (f"Wrote 302 to {out}. A file has no place for Match case: the 1 marked so are "
+                              f"written as plain entries.")
+            ed.query_one(".le-export", Button).press()              # it exists now: asked once
+            await pilot.pause()
+            assert "Press Export again to replace it" in note()
+            ed._ok()
+            await pilot.pause()
+            assert not isinstance(app.screen, KeepListEditor)
+
+    asyncio.run(scenario())
+    kept = result[0]
+    assert len(kept) == 302 and ("changed", False) in kept and ("AI", True) in kept
+    assert ("word293", False) not in kept and ("word294", False) not in kept          # edited, and removed
+    assert kept[-2:] == [("he", False), ("she", False)]
+    lines = out.read_text().splitlines()
+    assert len(lines) == 302 and lines[0] == "word000" and lines[-2:] == ["he", "she"] and "AI" in lines
+    from ngramprep.utilities.lists import read_list_file
+    assert read_list_file(out) == lines                                              # what Import reads back
+
+
+def test_sequences_are_imported_into_the_multigram_editor(tmp_path, monkeypatch):
+    pytest.importorskip("textual")
+    import asyncio
+    from textual.widgets import Button, Input, Static
+    from lexichron.ui.app import LexichronApp, MultigramEditor, MultigramRow
+    monkeypatch.setenv("LEXICHRON_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr("lexichron.ui.app.slurm_backend", lambda: None)
+    seqs = tmp_path / "combine.txt"
+    seqs.write_text("# compounds\nWorking Class\na . i . => A.I.\nhuman beings => human-being\n")
+    result = []
+
+    async def scenario():
+        app = LexichronApp(None)
+        async with app.run_test(size=(160, 50)) as pilot:
+            await pilot.pause()
+            app.push_screen(MultigramEditor([("working class", False), ("US Army", True)]), result.append)
+            await pilot.pause()
+            ed = app.screen
+            note = lambda: str(ed.query_one("#mg-error", Static).content)
+            ed.query_one(".le-path", Input).value = str(seqs)
+            ed.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert note() == "Imported 2 of 3 from combine.txt; 1 were listed already. OK keeps them."
+            rows = list(ed.query(MultigramRow))
+            assert [r.entry() for r in rows] == [(["working", "class"], "working-class", False),
+                                                 (["US", "Army"], "US-Army", True),
+                                                 (["a", ".", "i", "."], "A.I.", False),
+                                                 (["human", "beings"], "human-being", False)]
+            seqs.write_text("lonely\n")
+            ed.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert "Nothing imported" in note() and "one word" in note()
+            ed.query_one(".le-path", Input).value = str(tmp_path / "out.txt")
+            ed.query_one(".le-export", Button).press()
+            await pilot.pause()
+            ed._ok()
+            await pilot.pause()
+
+    asyncio.run(scenario())
+    assert result[0] == [("working class", False), ("US Army", True), ("a . i . => A.I.", False),
+                         ("human beings => human-being", False)]
+    assert (tmp_path / "out.txt").read_text().splitlines() == [
+        "working class", "US Army", "a . i . => A.I.", "human beings => human-being"]

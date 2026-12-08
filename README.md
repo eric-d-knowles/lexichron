@@ -325,13 +325,9 @@ evenly). The database is then compacted, its counts checked, and, if
   an error, and a rerun fetches only the missing files.
 - **Combined multigrams** (`combined_multigrams`) turn word sequences into
   one token as the files are read: `working class` becomes `working-class`,
-  and `a . i . => A.I.` names the token itself. For a long list, put the
-  sequences in a text file, one per line in that same form, and name it in
-  `combined_multigrams_file` (*Multigrams file* on the form). Blank lines
-  and lines that start with `#` are skipped, and the file's sequences are
-  added to any listed in the settings. The run's record keeps the
-  sequences themselves, so the file can change afterwards without the
-  database losing track of how it was made.
+  and `a . i . => A.I.` names the token itself. A long list can come from
+  a text file, one sequence per line in that same form, with blank lines
+  and lines that start with `#` skipped: see [Long lists](#long-lists).
 - **Summed counts.** With `combined_multigrams`, several raw n-grams can
   become one key (`working_NOUN class_NOUN` and `working_NOUN class_VERB`
   both become `working-class_NOUN`), and their counts are added.
@@ -385,14 +381,31 @@ made at acquisition (`combined_multigrams`) are kept without being listed and
 are never lemmatized: to fold a plural, say so where the token is made
 (`human beings => human-being`).
 
-A long keep list can live in a text file instead: one token per line, blank
-lines and lines that start with `#` skipped, named in `always_include_file`
-(*Always keep file* on the form). Its tokens are added to `always_include`
-and matched the same way, whatever their capitalization; a spelling that
-must match exactly stays on the case list. The file is read when the stage
-runs. Since the keep list is part of what a resumed run must agree with,
-changing the file after a run means the next one has to start over, as it
-would if the list in the settings had changed.
+#### Long lists
+
+The keep list and the combined multigrams are kept in the settings file,
+which is the record of how a corpus or a treatment was made. A list that
+exists as a text file (one entry per line, written as it would be in the
+settings file; blank lines and lines that start with `#` skipped) gets
+there in one of two ways:
+
+- **In the UI, import it.** The list's editor (*Edit…*) has a box for a
+  file's path with **Import** and **Export** beside it. Import adds the
+  file's entries to the list, less those on it already; from then on they
+  are ordinary rows, saved in `lexichron.yaml`, and any of them can be set
+  to Match case. A file with a line that is not an entry is refused whole.
+  Export writes the list in the same form, to edit elsewhere or import into
+  another treatment (a file has no place for Match case, so those entries
+  are written plain). With a long list the editor shows the first 40 rows
+  and a search box finds the rest.
+- **From the command line or a script, name it**: `always_include_file` for
+  Filter, `combined_multigrams_file` for Acquire (under *Advanced* on the
+  form). The file is read each time the stage runs and its entries are
+  added to the list in the settings, matched whatever their capitalization.
+  The run's record keeps the entries themselves. A file named this way is
+  not part of the settings file: change it after a run and the next Filter
+  run has to start over, as it would if the list had changed, and two
+  treatments that name the same file change together.
 
 **Lemmas and part of speech** (`lemmatize_by_tag`, on by default; English).
 spaCy's lookup table gives one lemma per spelling: *building* becomes *build*

@@ -25,7 +25,8 @@ def test_sections_cover_every_visible_argument():
     # docstring help is the fallback for arguments without a HELP entry
     assert kinds["file_range"] == "range"
     assert {f.name for f in stage.fields if f.advanced} == {
-            "spool_dir", "chunk_entries", "random_seed", "verify_counts", "allow_unparsed_lines"}
+            "spool_dir", "chunk_entries", "random_seed", "verify_counts", "allow_unparsed_lines",
+            "combined_multigrams_file"}       # read at run time, for scripted use: the editor imports a file
     # hidden: open_type; spool_format (the reference path, for tests); and acquire's
     # compact_after_ingest, which still loads from a settings file but is ignored
     assert not {"open_type", "spool_format", "compact_after_ingest"} & set(kinds)
