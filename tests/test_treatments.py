@@ -216,12 +216,13 @@ def ui_state(tmp_path, monkeypatch):
 
 
 def test_new_treatment_on_the_corpus_bar_and_acquire_on_the_raw_corpus(tmp_path, ui_state):
-    """The corpus bar's New treatment names one, writes its settings file and
-    opens Filter. Acquire is the raw corpus's: pressed on a treatment it
+    """New treatment… in the corpus bar's treatment dropdown names one,
+    writes its settings file and opens Filter. Acquire is the raw corpus's: pressed on a treatment it
     shows the corpus's own settings, and another stage goes back."""
     import yaml
     from textual.widgets import Button
-    from lexichron.ui.app import NewTreatment
+    from lexichron.ui.app import NewTreatment, PICK_NEW, PICK_RAW
+    from ui_pick import choose, options
     root = tmp_path / "corpora"
     d = root / "20200217" / "eng" / "5gram_files"
     (d / "lexichron.yaml").parent.mkdir(parents=True)
@@ -230,7 +231,8 @@ def test_new_treatment_on_the_corpus_bar_and_acquire_on_the_raw_corpus(tmp_path,
         "acquire": {"workers": 7}}))
 
     async def new_treatment(app, pilot, name):
-        app.query_one("#treatment-new", Button).press()
+        choose(app, "treatment", PICK_NEW)
+        await pilot.pause()
         await pilot.pause()
         assert isinstance(app.screen, NewTreatment)
         app.screen.query_one("#nt-name", Input).value = name
@@ -244,10 +246,11 @@ def test_new_treatment_on_the_corpus_bar_and_acquire_on_the_raw_corpus(tmp_path,
             await app.workers.wait_for_complete()
             await pilot.pause()
             # nothing acquired yet: there is nothing to treat
-            assert app.query_one("#treatment-new", Button).disabled
+            assert options(app, "treatment") == ["raw corpus · nothing acquired yet"]
             _db(d / "5grams.db")
-            app._refresh_corpus_state()
-            assert not app.query_one("#treatment-new", Button).disabled
+            app._refresh_corpus_list()
+            await pilot.pause()
+            assert options(app, "treatment") == ["raw corpus", "New treatment…"]
             # a name a directory cannot have is refused in the dialog
             await new_treatment(app, pilot, "occ fem")
             assert isinstance(app.screen, NewTreatment) and "names a directory" in str(app.screen.query_one("#nt-error").content)
@@ -291,17 +294,16 @@ def test_new_treatment_on_the_corpus_bar_and_acquire_on_the_raw_corpus(tmp_path,
             # the bar lists the raw corpus and both treatments; picking one while on Acquire opens it on Filter
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            sel = app.query_one("#corpus-select", Select)
-            labels = [str(label) for label, _ in sel._options if _ is not Select.NULL]
-            assert [l for l in labels if "eng" in l] == ["eng · 20200217 · 5-grams · raw corpus",
-                                                         "eng · 20200217 · 5-grams · treatment occfem",
-                                                         "eng · 20200217 · 5-grams · treatment traits"]
-            sel.value = str(d)
+            assert options(app, "treatment") == ["raw corpus", "occfem · not filtered", "traits · not filtered",
+                                                 "New treatment…"]
+            choose(app, "treatment", PICK_RAW)
+            await pilot.pause()
             await pilot.pause()
             app.query_one("#stage-btn-acquire", Button).press()
             await pilot.pause()
             assert app.stage == "acquire" and app.project_path == d / "lexichron.yaml"
-            sel.value = str(t2)
+            choose(app, "treatment", "traits")
+            await pilot.pause()
             await pilot.pause()
             assert app.stage == "filter" and app.project_path == t2 / "lexichron.yaml"
             # the corpus's own file still has Acquire's settings and no treatment

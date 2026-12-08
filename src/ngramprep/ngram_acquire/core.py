@@ -65,6 +65,7 @@ def download_and_ingest_to_rocksdb(
         archive_path_stub: Optional[str] = None,
         combined_multigrams: Optional[set] = None,
         combined_multigrams_case: Optional[set] = None,
+        combined_multigrams_file: Optional[str] = None,
         chunk_entries: int = DEFAULT_CHUNK_ENTRIES,
         spool_dir: Optional[str] = None,
         progress_path: Optional[str] = None,
@@ -114,6 +115,10 @@ def download_and_ingest_to_rocksdb(
             are joined by hyphens in the case they had. The longest match at a position wins. These match
             whatever their capitalization in the data ("Working Class", "working class").
         combined_multigrams_case: The same, for sequences that must match as written.
+        combined_multigrams_file: A file of sequences to combine, for a long list: one entry per line,
+            written as in combined_multigrams ("working class", or "a . i . => A.I."); blank lines and
+            lines that start with # are skipped. Its entries are added to combined_multigrams, so they
+            match whatever their capitalization.
         chunk_entries: Entries per spooled chunk. Workers stream parsed entries
             to chunk files on disk instead of holding a whole shard in memory;
             peak memory is roughly (workers + 1) x one chunk of packed values.
@@ -173,6 +178,8 @@ def download_and_ingest_to_rocksdb(
     # an entry of one word could never match, and an entry longer than the
     # n-grams being acquired never occurs in one line (a 1-gram file has one
     # token per line, so no list applies there).
+    from ngramprep.utilities.lists import with_list_file
+    combined_multigrams = with_list_file(combined_multigrams, combined_multigrams_file, "combined_multigrams_file")
     combined_multigrams = prepare_multigrams(combined_multigrams, exact=combined_multigrams_case)
     if combined_multigrams:
         n = int(ngram_size)

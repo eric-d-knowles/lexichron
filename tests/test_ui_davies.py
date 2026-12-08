@@ -11,6 +11,7 @@ textual = pytest.importorskip("textual")
 from textual.widgets import Button, Input, Select, Static  # noqa: E402
 
 from lexichron.ui.app import LexichronApp, NewCorpus  # noqa: E402
+from ui_pick import options, pick, shown  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -55,10 +56,8 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             await _settle(app, pilot)
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            sel = app.query_one("#corpus-select", Select)
-            assert [label for label, _ in sel._options if label] == [
-                "COHA · Davies · tokens", "COHA · Davies · sentences", "eng · 20200217 · 5-grams"]
-            sel.value = str(sentences)
+            assert options(app, "corpus") == ["COHA · Davies", "eng"]
+            pick(app, sentences)
             await _settle(app, pilot)
             assert app.project_path == sentences / "lexichron.yaml"
             assert app.config["corpus"] == {"source": "davies", "name": "coha", "db_path_stub": str(root)}
@@ -89,7 +88,7 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             app.query_one("#f-filter-no_vocabulary").value = False
             await pilot.pause()
             # the tokens: Filter is live, the model stages point to the sentences
-            sel.value = str(tokens)
+            pick(app, tokens)
             await _settle(app, pilot)
             assert app.config["corpus"] == {"source": "davies", "name": "coha", "unit": "tokens",
                                             "db_path_stub": str(root)}
@@ -103,13 +102,13 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             _db(tokens / "tokens_processed.db")
             (tokens / "tokens_processed.db" / "whitelist.txt").write_text("word\t1\n")
             _db(sentences / "sentences_pivoted.db")
-            sel.value = str(sentences)
+            pick(app, sentences)
             await _settle(app, pilot)
             assert "no token vocabulary" not in str(app.query_one("#corpus-state", Static).content)
             assert not app.query_one("#stage-btn-tune", Button).disabled
             assert app.query_one("#stage-btn-measure", Button).disabled
             # an n-gram corpus gets the n-gram Acquire form back
-            sel.value = str(root / "20200217" / "eng" / "5gram_files")
+            pick(app, root / "20200217" / "eng" / "5gram_files")
             await _settle(app, pilot)
             assert app.query_one("#stage-acquire").display or app.stage != "acquire"
             app._show_stage("acquire")
@@ -157,7 +156,7 @@ def test_new_davies_corpus_and_its_settings_file(tmp_path):
             assert app.query_one("#stage-acquire_davies").display
             assert app.query_one("#stage-btn-filter", Button).disabled
             assert "COHA · Davies · tokens" in str(app.query_one("#corpus-state", Static).content)
-            assert app.query_one("#corpus-select", Select).value == str(root / "coha" / "token_files")
+            assert shown(app) == {"corpus": "COHA · Davies", "release": None, "size": "tokens", "treatment": ".raw"}
             # fill in the Acquire form and save
             app.query_one("#f-acquire_davies-source_dir", Input).value = "/data/english-corpora/COHA"
             app.query_one("#f-acquire_davies-workers", Input).value = "20"
@@ -215,12 +214,11 @@ def test_filter_s_blank_fields_say_what_they_default_to_for_the_corpus(tmp_path)
             assert app.query_one("#f-filter-output_vocabulary", Select).prompt == "(default)"   # no corpus yet
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            sel = app.query_one("#corpus-select", Select)
             for label, where in (("tokens", root / "coha" / "token_files"),
                                  ("sentences", root / "coha" / "sentence_files"),
                                  ("1-grams", root / "20200217" / "eng" / "1gram_files"),
                                  ("5-grams", root / "20200217" / "eng" / "5gram_files")):
-                sel.value = str(where)
+                pick(app, where)
                 await _settle(app, pilot)
                 app._show_stage("filter")
                 await pilot.pause()
@@ -256,7 +254,7 @@ def test_what_a_run_writes_appears_in_inspect_and_opens_the_next_stage(tmp_path)
             await _settle(app, pilot)
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            app.query_one("#corpus-select", Select).value = str(tokens)
+            pick(app, tokens)
             await _settle(app, pilot)
             listed = app.query_one("#inspect-db", Select)
             assert [label for label, _ in listed._options if label] == ["tokens.db"]
@@ -299,7 +297,7 @@ def test_a_half_filled_range_is_named_with_its_stage(tmp_path):
             await _settle(app, pilot)
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            app.query_one("#corpus-select", Select).value = str(root / "coha" / "token_files")
+            pick(app, root / "coha" / "token_files")
             await _settle(app, pilot)
             app.query_one("#f-filter-output_vocabulary_year_range", Input).value = "1968"
             await pilot.pause()
@@ -320,6 +318,11 @@ def test_submit_offers_davies_sized_resources_and_says_why(tmp_path):
     (for acquire, from the archives the source directory holds)."""
     root = tmp_path / "corpora"
     _db(root / "coha" / "token_files" / "tokens.db")
+    # Filter works on a treatment of the tokens; Acquire on the corpus itself
+    treated = root / "coha" / "token_files" / "treatments" / "proj"
+    treated.mkdir(parents=True)
+    (treated / "lexichron.yaml").write_text(yaml.safe_dump({"corpus": {
+        "source": "davies", "name": "coha", "unit": "tokens", "db_path_stub": str(root), "treatment": "proj"}}))
     src = tmp_path / "COHA"
     (src / "wlp").mkdir(parents=True)
     for i in range(3):
@@ -331,14 +334,19 @@ def test_submit_offers_davies_sized_resources_and_says_why(tmp_path):
             await _settle(app, pilot)
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            app.query_one("#corpus-select", Select).value = str(root / "coha" / "token_files")
+            pick(app, treated)
             await _settle(app, pilot)
+            assert app.stage == "filter"
             cpus, mem, time = (app.query_one(f"#f-slurm-{k}", Input) for k in ("cpus", "mem", "time"))
             assert (cpus.value, mem.value, time.value) == ("10", "8G", "00:30:00")
             assert "Davies tokens" in str(app.query_one("#submit-sources", Static).content)
             assert "token filter took 30 seconds" in str(app.query_one("#submit-guide", Static).content)
-            app.config.setdefault("acquire", {})["source_dir"] = str(src)
-            app.select_stage("acquire")
+            app.select_stage("acquire")                  # the raw corpus's: its settings, not the treatment's
+            await _settle(app, pilot)
+            assert app.project_path == root / "coha" / "token_files" / "lexichron.yaml"
+            app.query_one("#f-acquire_davies-source_dir", Input).value = str(src)
+            await _settle(app, pilot)
+            app._show_stage("acquire")                   # the guide is worked out when a stage is shown
             await _settle(app, pilot)
             assert (cpus.value, mem.value) == ("20", "12G")
             assert "3 archives, so CPUs past 3 sit idle" in str(app.query_one("#submit-guide", Static).content)

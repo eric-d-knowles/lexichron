@@ -185,6 +185,11 @@ def _run_stage(stage: str, args: argparse.Namespace) -> int:
     # its output and keeps the console to its banner, progress and warnings.
     print(f"lexichron {__version__}: running stage '{stage}'", flush=True)
     try:
+        # A list kept in a file is read here as well as by the stage, so that the record of
+        # the run holds the entries used: the filter learns from an acquire run's record
+        # which tokens it combined, and a path alone would not tell it.
+        from ngramprep.utilities.lists import merge_list_files
+        kwargs = merge_list_files(kwargs)
         func(**kwargs)
     except Exception as exc:
         _record_failure(kwargs.get("progress_path"), stage, exc)

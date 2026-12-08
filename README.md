@@ -44,7 +44,7 @@ If you use lexichron in your research, please cite it:
   title = {lexichron: Scalable tools for temporal linguistic analysis},
   year = {2026},
   url = {https://github.com/eric-d-knowles/lexichron},
-  version = {0.15.1}
+  version = {0.16.0}
 }
 ```
 
@@ -106,7 +106,7 @@ its module if needed), and re-pull the image if a scratch purge removes it.
 The commands below say `apptainer`; on a Singularity cluster type
 `singularity` or `alias apptainer=singularity`.
 
-- A specific version: `LEXICHRON_VERSION=0.15.1 bash install.sh`.
+- A specific version: `LEXICHRON_VERSION=0.16.0 bash install.sh`.
 - A broken download is resumed with curl and checked against the
   registry's SHA-256; rerun the installer if it is interrupted.
   `LEXICHRON_FETCH=curl` uses curl from the start, and
@@ -121,7 +121,7 @@ working with lexichron from your own notebooks and scripts.
 or an existing one such as a fresh clone) and run:
 
 ```bash
-apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-0.15.1.sif /scratch/$USER/projects/gender-semantics
+apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-0.16.0.sif /scratch/$USER/projects/gender-semantics
 ```
 
 This creates `gender-semantics/.venv`, a Python environment that inherits
@@ -133,7 +133,7 @@ others with `--bind /path`, and set environment variables for the project
 with `--env NAME=VALUE`.
 
 **3. Open a notebook** in JupyterLab, Positron or VS Code and pick
-*Python (gender-semantics | lexichron 0.15.1)* from the kernel menu (reload
+*Python (gender-semantics | lexichron 0.16.0)* from the kernel menu (reload
 the window if it is not listed). The repository's
 [`notebooks/`](https://github.com/eric-d-knowles/lexichron/tree/main/notebooks)
 folder has examples to copy.
@@ -201,7 +201,7 @@ so processes can share a GPU. For double-precision work, data-center GPUs
 (A100, H100) are far faster than workstation ones (L40S).
 
 The image is read-only: every output path must be on a host directory such
-as `/scratch`. `apptainer run-help lexichron-0.15.1.sif` prints a usage
+as `/scratch`. `apptainer run-help lexichron-0.16.0.sif` prints a usage
 summary; `container/README.md` describes how the image is built.
 
 ### Development installation (conda)
@@ -323,6 +323,15 @@ evenly). The database is then compacted, its counts checked, and, if
   and the next run (`overwrite_db: false`) does the rest. A file that fails
   three attempts does not stop the others; the run reports it and exits with
   an error, and a rerun fetches only the missing files.
+- **Combined multigrams** (`combined_multigrams`) turn word sequences into
+  one token as the files are read: `working class` becomes `working-class`,
+  and `a . i . => A.I.` names the token itself. For a long list, put the
+  sequences in a text file, one per line in that same form, and name it in
+  `combined_multigrams_file` (*Multigrams file* on the form). Blank lines
+  and lines that start with `#` are skipped, and the file's sequences are
+  added to any listed in the settings. The run's record keeps the
+  sequences themselves, so the file can change afterwards without the
+  database losing track of how it was made.
 - **Summed counts.** With `combined_multigrams`, several raw n-grams can
   become one key (`working_NOUN class_NOUN` and `working_NOUN class_VERB`
   both become `working-class_NOUN`), and their counts are added.
@@ -375,6 +384,15 @@ frequency, so listing a word there keeps it in the longer n-grams too. Tokens
 made at acquisition (`combined_multigrams`) are kept without being listed and
 are never lemmatized: to fold a plural, say so where the token is made
 (`human beings => human-being`).
+
+A long keep list can live in a text file instead: one token per line, blank
+lines and lines that start with `#` skipped, named in `always_include_file`
+(*Always keep file* on the form). Its tokens are added to `always_include`
+and matched the same way, whatever their capitalization; a spelling that
+must match exactly stays on the case list. The file is read when the stage
+runs. Since the keep list is part of what a resumed run must agree with,
+changing the file after a run means the next one has to start over, as it
+would if the list in the settings had changed.
 
 **Lemmas and part of speech** (`lemmatize_by_tag`, on by default; English).
 spaCy's lookup table gives one lemma per spelling: *building* becomes *build*
@@ -461,21 +479,31 @@ eng-us/5gram_files/
   run stops and says so; it never falls back to the corpus's untreated
   vocabulary or another treatment's. To use one of those on purpose, give
   its `whitelist.txt` in `vocabulary`.
-- **Starting one.** In the UI, choose the corpus and press **New
-  treatment** on the corpus bar (it is live once the corpus has been
-  acquired). It asks for a name, writes the treatment's settings file and
-  opens Filter. Pressed while a treatment is in view, the new one starts as
-  a copy of that treatment's settings; otherwise from the defaults. From the
-  command line, copy a settings file, add `treatment: <name>` under
-  `corpus`, remove its `acquire` section, and run.
-- **In the corpus bar** each treatment is an entry of its own, and a corpus
-  whose own directory holds nothing filtered is listed as its *raw corpus*.
-  Pressing Acquire while a treatment is in view shows the raw corpus's
-  settings; choosing another stage goes back to the treatment.
+- **Starting one.** In the UI, choose the corpus and pick **New
+  treatment…** in the treatment dropdown of the corpus bar (it is there
+  once the corpus has been acquired). It asks for a name, writes the
+  treatment's settings file and opens Filter. Chosen while a treatment is
+  in view, the new one starts as a copy of that treatment's settings;
+  otherwise from the corpus's own. From the command line, copy a settings
+  file, add `treatment: <name>` under `corpus`, remove its `acquire`
+  section, and run.
+- **In the UI every stage after Acquire works on a treatment.** The
+  treatment dropdown lists the *raw corpus* first, which is where Acquire's
+  settings are, then each treatment with how far it has got. With the raw
+  corpus in view, pressing Filter (or Tune, Train, Measure) asks which
+  treatment to work on, or for the name of a new one. Pressing Acquire
+  while a treatment is in view shows the raw corpus's settings; choosing
+  another stage goes back to the treatment. Changing the n-gram size keeps
+  the treatment where the other size has it too, so a treatment's 1-grams
+  and 5-grams are one choice apart; where it does not, the name is offered
+  when you press Filter there.
 - **Names** are letters, digits, `-` and `_`.
 - **Without a name** nothing changes: the files are in the corpus directory
   itself, as in the layout under [Output files](#output-files). A corpus
-  can have that untreated version and named ones side by side.
+  can have that untreated version and named ones side by side. The command
+  line still makes and runs untreated corpora; the UI shows one as
+  *(unnamed)* in the treatment dropdown and works on it as before, but
+  does not start new ones.
 - **What a treatment cannot vary** is anything fixed at Acquire: which
   token type was ingested, the multigrams that were combined, a Davies
   corpus's genres. Those need a database of their own.
@@ -596,15 +624,21 @@ small helper on the host beside it so jobs can be submitted and watched from
 inside the container. `lexichron-ui /path/to/lexichron.yaml` opens a settings
 file; a project made with `new-project` has its own `.venv/lexichron-ui`.
 Started straight from the image (`apptainer run --app ui
-lexichron-0.15.1.sif`), everything works except Submit and the job table.
+lexichron-0.16.0.sif`), everything works except Submit and the job table.
 
 Two bars sit above the tabs:
 
 - **Corpus**: the corpus everything acts on. Type the directory that holds
-  your corpora and pick one; the line beneath says how far it has got
-  (acquired, filtered, searches, ensembles). Choosing a corpus opens its
-  settings file. *New corpus* sets up one that does not exist yet and takes
-  you to Acquire.
+  your corpora on the first row. The second row has a dropdown for each
+  part of a corpus's identity: the corpus, its release, the n-gram size
+  (for a Davies corpus, tokens or sentences), and the treatment. Each
+  lists what exists given the choices to its left, and a part with only
+  one value is shown as plain text. Changing one keeps the others where it
+  can and opens that corpus's settings file; the line beneath says how far
+  it has got (acquired, filtered, searches, ensembles). *New corpus* sets
+  up one that does not exist yet and takes you to Acquire. See [Several
+  versions of one corpus](#several-versions-of-one-corpus) for the
+  treatment dropdown.
 - **Stage**: Acquire, Filter, Tune, Train or Measure. A stage whose input is
   missing is greyed out, with the reason as its tooltip.
 

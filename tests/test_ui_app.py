@@ -8,6 +8,7 @@ textual = pytest.importorskip("textual")
 from textual.widgets import Collapsible, Select  # noqa: E402
 
 from lexichron.ui.app import NewCorpus, FixedValue, LexichronApp  # noqa: E402
+from ui_pick import options, pick, shown  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -293,6 +294,10 @@ def test_stage_selector_switches_form_and_keeps_other_sections(tmp_path):
                     "acquire:\n  workers: 4\nfilter:\n  min_len: 4\n")
     db = tmp_path / "20200217" / "eng" / "1gram_files" / "1grams.db"       # acquired: Filter's button is live
     db.mkdir(parents=True); (db / "CURRENT").write_text("x")
+    # ... and filtered without a treatment, as from the command line: the UI works on it as it is
+    # (on a raw corpus Filter would first ask for a treatment; see test_corpus_picker.py)
+    done = db.parent / "1grams_processed.db"
+    done.mkdir(); (done / "CURRENT").write_text("x")
 
     async def scenario():
         from textual.widgets import Select
@@ -1131,9 +1136,8 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             assert not app.query_one("#stage-btn-filter", Button).disabled      # nothing chosen: nothing greyed
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
-            sel = app.query_one("#corpus-select", Select)
-            assert [label for label, _ in sel._options if label] == ["eng · 20200217 · 1-grams", "eng-us · 20200217 · 5-grams"]
-            sel.value = str(one)
+            assert options(app, "corpus") == ["eng", "eng-us"]
+            pick(app, one)
             await pilot.pause()
             await app.workers.wait_for_complete()
             await pilot.pause()
@@ -1147,7 +1151,7 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             assert not app.query_one("#stage-btn-filter", Button).disabled
             assert app.query_one("#stage-btn-tune", Button).disabled and "Filter first" in app.query_one("#stage-btn-tune", Button).tooltip
             # the other corpus has no settings file: a fresh form with its identity, every stage live
-            sel.value = str(five)
+            pick(app, five)
             await pilot.pause()
             await app.workers.wait_for_complete()
             await pilot.pause()
@@ -1191,7 +1195,8 @@ def test_new_corpus_dialog_starts_at_acquire(tmp_path):
             assert app.query_one("#stage-btn-filter", Button).disabled and app.query_one("#stage-btn-train", Button).disabled
             assert "new: nothing acquired yet" in str(app.query_one("#corpus-state", Static).content)
             # it is in the list as the current corpus, though nothing is on disk yet
-            assert app.query_one("#corpus-select", Select).value == str(root / "20200217" / "ger" / "3gram_files")
+            assert shown(app) == {"corpus": "ger", "release": "20200217", "size": "3-grams", "treatment": ".raw"}
+            assert options(app, "treatment") == ["raw corpus · nothing acquired yet"]
         _assert_clean(app)
 
     asyncio.run(scenario())

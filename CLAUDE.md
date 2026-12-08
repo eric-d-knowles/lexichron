@@ -115,7 +115,24 @@ in the image; tests create their own.
   Acquire on a treatment opens the corpus's own entry (listed as its *raw
   corpus* when its directory holds nothing filtered) and another stage goes
   back. The form's corpus fields are hidden (`#corpus-fields`), so the
-  only way to name a treatment in the UI is New treatment on the corpus bar.
+  only way to name a treatment in the UI is the corpus bar's treatment
+  dropdown (New treatment…).
+- **The UI's corpus bar is four dropdowns** (corpus, release, size or
+  Davies unit, treatment; `app._refresh_corpus_list`, `_pick_changed`),
+  each listing what exists given those to its left. In the UI every stage
+  after Acquire works on a named treatment: on the raw corpus those stages
+  open the treatment dialog (`_needs_treatment`, `_ask_treatment`), and
+  Run, Write and Submit ask too. This is the UI's rule only. The command
+  line and Python still take a settings file with no treatment, and a
+  corpus filtered that way is shown as *(unnamed)* and works as before;
+  do not move the rule into `build_call` or the stages.
+- **Long lists can be files** (`always_include_file` for Filter,
+  `combined_multigrams_file` for Acquire; `ngramprep/utilities/lists.py`):
+  one entry per line, `#` lines and blank lines skipped, added to the list
+  in the settings. The stage reads the file, and so does the command line
+  before calling it (`merge_list_files`), because the provenance record
+  must hold the entries and not only the path: the filter learns which
+  tokens an acquire run combined from that record.
 - **The corpus identifier is `corpus.name`**, for every source (it was
   `language`; old files and `--set corpus.language=` are migrated on load).
   The UI's tables key a corpus field as `corpus.<key>` first because tune,

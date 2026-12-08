@@ -78,6 +78,7 @@ def filter_ngrams(
     vocabulary_top_n: Optional[int] = None,
     always_include: Optional[List[str]] = None,
     always_include_case: Optional[List[str]] = None,
+    always_include_file: Optional[str] = None,
     output_vocabulary: Optional[bool] = None,
     output_vocabulary_top_n: Optional[int] = 30_000,
     output_vocabulary_year_range: Optional[Tuple[int, int]] = None,
@@ -161,6 +162,11 @@ def filter_ngrams(
             n-grams filtered against that vocabulary keep it too
         always_include_case: Spellings kept only when their capitalization
             matches exactly (AI keeps AI and not ai)
+        always_include_file: A file of spellings to keep, for a long list:
+            one per line; blank lines and lines that start with # are
+            skipped. Its entries are added to always_include, so they match
+            whatever their capitalization. The entries are read when the
+            stage runs and are part of what a resumed run must agree with
         output_vocabulary: Write a vocabulary file from the result
             (<database>/whitelist.txt). Default: on for unigrams, off otherwise
         output_vocabulary_top_n: Keep the N most frequent tokens
@@ -286,6 +292,8 @@ def filter_ngrams(
         print(f"Lemmas:       {'by part-of-speech tag where the tables vouch for it, else the lookup table' if by_tag else 'lookup table'}"
               + (" (the source holds untagged n-grams, so there are no tags to use)" if untagged else ""))
 
+    from ngramprep.utilities.lists import with_list_file
+    always_include = with_list_file(always_include, always_include_file, "always_include_file")
     keep = [str(t) for t in (always_include or []) if str(t).strip()]
     handed = [t for t in combined_tokens_from_acquire(layout.raw_db) if t not in keep]
     if handed:

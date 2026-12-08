@@ -73,10 +73,10 @@ GRID_AXES = ("vector_size", "window", "min_count", "epochs", "approach", "weight
 # Preferred order within a section (what to get, then how); anything not listed
 # follows in signature order.
 ORDER = ["release", "corpus.name", "ngram_size", "treatment", "db_path_stub",
-         "ngram_type", "combined_multigrams", "overwrite_db", "file_range",
+         "ngram_type", "combined_multigrams", "combined_multigrams_file", "overwrite_db", "file_range",
          # filter
          "lowercase", "lemmatize", "lemmatize_by_tag", "drop_stopwords", "alpha_only", "ascii_only", "min_len",
-         "min_context_tokens", "bin_size", "vocabulary", "no_vocabulary", "always_include",
+         "min_context_tokens", "bin_size", "vocabulary", "no_vocabulary", "always_include", "always_include_file",
          "pivot", "output_vocabulary", "output_vocabulary_top_n", "output_vocabulary_year_range", "mode",
          "workers"]
 # Google Books corpora and Davies corpora, for the New corpus dialog
@@ -119,6 +119,8 @@ LABELS: Dict[str, str] = {
     "workers": "Workers",
     "overwrite_db": "Start fresh",
     "combined_multigrams": "Combine multigrams",
+    "combined_multigrams_file": "Multigrams file",
+    "always_include_file": "Always keep file",
     "random_seed": "Shuffle seed",
     "open_type": "Database profile",
     "chunk_entries": "Chunk size",
@@ -234,6 +236,15 @@ HELP: Dict[str, str] = {
                             "data unless its row says Match case. Where sequences overlap the longest wins. Only for "
                             "2-grams and larger, and no sequence longer than the n-grams. In the settings file: "
                             "'working class', or 'a . i . => A.I.' (combined_multigrams_case for the exact ones)."),
+    "combined_multigrams_file": ("For a long list: a text file of sequences to combine, one per line, written as "
+                                 "in the settings file ('working class', or 'a . i . => A.I.'). Blank lines and "
+                                 "lines that start with # are skipped. Its sequences are added to those above "
+                                 "and match whatever their capitalization; the file is read when the stage runs."),
+    "always_include_file": ("For a long list: a text file of tokens to keep, one per line. Blank lines and lines "
+                            "that start with # are skipped. Its tokens are added to those above and match "
+                            "whatever their capitalization (list one above with Match case for an exact "
+                            "spelling). The file is read when the stage runs; change it after a run and Resume "
+                            "is refused, as when the list above changes."),
     "random_seed": "Seed for shuffling the download order (blank = no shuffle).",
     "open_type": "RocksDB profile. Leave at write:packed24 unless you know why.",
     "chunk_entries": "Entries per spooled chunk. Lower on small allocations, raise on large nodes.",

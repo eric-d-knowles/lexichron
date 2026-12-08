@@ -522,6 +522,56 @@ class NewCorpus(ModalScreen[Optional[Dict[str, Any]]]):
                       "ngram_size": int(str(size))})
 
 
+# The corpus bar's dropdowns, left to right, and what each says when nothing is chosen.
+PICKER_PARTS = (("corpus", "(corpus)"), ("release", "(release)"), ("size", "(size)"), ("treatment", "(treatment)"))
+# The treatment dropdown's entries that are not a treatment's name (a name cannot start with a dot).
+PICK_RAW, PICK_UNNAMED, PICK_NEW = ".raw", ".unnamed", ".new"
+
+
+def corpus_family(info: CorpusInfo) -> Tuple[str, str, str, str]:
+    """What a corpus's treatments have in common, as the picker's first three
+    parts: (source, name), release, and n-gram size or a Davies corpus's unit."""
+    return (info.source, info.name, info.release, str(info.ngram_size) if info.source == "ngrams" else info.unit)
+
+
+def has_own_output(info: Optional[CorpusInfo]) -> bool:
+    """Whether a corpus's own directory holds filtered files, searches or
+    ensembles: one filtered before treatments existed (or from the command
+    line without one). The UI lists that as "(unnamed)" and does not make
+    new ones: in the UI, filtering starts by naming a treatment."""
+    return info is not None and not info.treatment and bool(info.pivoted or info.processed or info.searches
+                                                            or info.ensembles)
+
+
+def short_state(info: CorpusInfo) -> str:
+    """A treatment's entry in the picker: how far it has got, in a few words."""
+    if info.source == "ngrams" and info.ngram_size == 1:
+        done = info.processed or info.pivoted
+    else:
+        done = info.pivoted
+    parts = ["filtered" if done else "not filtered"]
+    if info.searches:
+        parts.append(f"{info.searches} search{'es' if info.searches != 1 else ''}")
+    if info.ensembles:
+        parts.append(f"{info.ensembles} ensemble{'s' if info.ensembles != 1 else ''}")
+    return " · ".join(parts)
+
+
+def default_treatment(names: List[str], own_output: bool, prefer: Optional[str]) -> Optional[str]:
+    """Which entry of a corpus to open when the user changed another part of
+    the picker: a treatment's name, or None for the corpus's own. The
+    treatment that was in view if this corpus has it too (so a treatment's
+    1-grams and 5-grams are one choice apart). Failing that the corpus's own
+    entry: its unnamed files, or the raw corpus, where pressing Filter
+    offers the name that was in view. With no treatment in view, a corpus's
+    only treatment is what the user came for."""
+    if prefer and prefer in names:
+        return prefer
+    if not prefer and not own_output and len(names) == 1:
+        return names[0]
+    return None
+
+
 class NewTreatment(ModalScreen[Optional[str]]):
     """A name for a new treatment of the corpus in view. Dismisses with the
     name, or None."""
@@ -534,32 +584,54 @@ class NewTreatment(ModalScreen[Optional[str]]):
     NewTreatment #nt-error { color: $warning; }
     NewTreatment .row { height: auto; margin-bottom: 1; }
     NewTreatment .row Label { width: 18; }
-    NewTreatment .row Input { width: 1fr; }
+    NewTreatment .row Input, NewTreatment .row Select { width: 1fr; }
     NewTreatment #nt-buttons { height: auto; align-horizontal: right; }
     NewTreatment Button { margin-left: 1; }
     """
     BINDINGS = [("escape", "cancel", "Back")]
 
-    def __init__(self, corpus: str, existing: List[str], copies: Optional[str], vocabulary_first: str = "") -> None:
+    def __init__(self, corpus: str, existing: List[str], copies: Optional[str], vocabulary_first: str = "",
+                 *, for_stage: Optional[str] = None, suggest: str = "") -> None:
+        """``for_stage``: the dialog was opened by a stage that needs a
+        treatment (not by New treatment), so it also offers the ones the
+        corpus has. ``suggest``: a name to start with (the treatment that was
+        in view on this corpus's other n-gram size)."""
         super().__init__()
         self.corpus, self.existing, self.copies, self.vocabulary_first = corpus, list(existing), copies, vocabulary_first
+        self.for_stage, self.suggest = for_stage, suggest
 
     def compose(self) -> ComposeResult:
         start = (f"It starts as a copy of the settings in view (treatment {self.copies})." if self.copies
-                 else "It starts from the stages' default settings.")
-        have = f" This corpus has: {', '.join(self.existing)}." if self.existing else ""
+                 else "It starts from the stages' defaults, or from what the corpus's own settings file "
+                      "says for them.")
+        have = f" This corpus has: {', '.join(self.existing)}." if self.existing and not self.for_stage else ""
+        choose = bool(self.for_stage and self.existing)
         with Vertical():
-            yield Static(f"New treatment of {self.corpus}", id="nt-title")
-            yield Static("A treatment is a named version of the filtered corpus: its own Filter settings, pivoted "
-                         "database, searches and ensembles, under treatments/<name>/. The raw database is shared. "
-                         f"{start}{have}{self.vocabulary_first}", id="nt-note")
+            if self.for_stage:
+                yield Static(f"{self.for_stage.capitalize()} works on a treatment of {self.corpus}", id="nt-title")
+                yield Static("The raw corpus is filtered into a treatment: a named version with its own Filter "
+                             "settings, pivoted database, searches and ensembles, under treatments/<name>/. "
+                             + ("Choose one of this corpus's treatments, or name a new one. " if choose
+                                else "Name one to go on. ") + f"A new one: {start[3:]}{self.vocabulary_first}",
+                             id="nt-note")
+            else:
+                yield Static(f"New treatment of {self.corpus}", id="nt-title")
+                yield Static("A treatment is a named version of the filtered corpus: its own Filter settings, pivoted "
+                             "database, searches and ensembles, under treatments/<name>/. The raw database is shared. "
+                             f"{start}{have}{self.vocabulary_first}", id="nt-note")
+            if choose:
+                with Horizontal(classes="row"):
+                    yield Label("Treatment")
+                    yield Select([(t, t) for t in self.existing], allow_blank=True, id="nt-existing", compact=True,
+                                 prompt="(this corpus's treatments)")
             with Horizontal(classes="row"):
-                yield Label("Name")
-                yield Input(id="nt-name", compact=True, placeholder="letters, digits, - and _ (often the project's name)")
+                yield Label("New name" if choose else "Name")
+                yield Input(value=self.suggest, id="nt-name", compact=True,
+                            placeholder="letters, digits, - and _ (often the project's name)")
             yield Static("", id="nt-error")
             with Horizontal(id="nt-buttons"):
                 yield Button("Cancel", id="nt-cancel")
-                yield Button("Create", id="nt-create", variant="primary")
+                yield Button("Go on" if self.for_stage else "Create", id="nt-create", variant="primary")
 
     def on_mount(self) -> None:
         self.query_one("#nt-name", Input).focus()
@@ -577,8 +649,12 @@ class NewTreatment(ModalScreen[Optional[str]]):
         except ValueError as exc:
             self.query_one("#nt-error", Static).update(str(exc).capitalize() + ".")
             return
+        chosen = self.query("#nt-existing")
+        if name is None and chosen and chosen.first(Select).value is not Select.NULL:
+            name = str(chosen.first(Select).value)
         if name is None:
-            self.query_one("#nt-error", Static).update("Give the treatment a name.")
+            self.query_one("#nt-error", Static).update(
+                "Choose a treatment or give a new one a name." if chosen else "Give the treatment a name.")
             return
         self.dismiss(name)
 
@@ -973,10 +1049,16 @@ class LexichronApp(App):
     /* The corpus sits in its own titled box; a blank line separates it from
        the stage bar, which keeps the panel colour of the tabs below. */
     #corpus-block { height: auto; margin: 0 1; padding: 0 1; border: round $primary; background: $boost; }
-    #corpus-bar { height: 1; }
-    #corpus-bar #corpus-root { width: 2fr; }
-    #corpus-bar #corpus-select { width: 1fr; margin-left: 1; }
-    #corpus-bar #corpus-new { margin-left: 1; }
+    #corpus-dir-bar, #corpus-bar { height: 1; }
+    #corpus-dir-bar Label, #corpus-bar Label { width: auto; margin-right: 1; color: $text-muted; }
+    #corpus-dir-bar #corpus-root { width: 1fr; }
+    #corpus-dir-bar #corpus-new { margin-left: 1; }
+    #corpus-bar Select { margin-right: 2; }
+    #corpus-bar #pick-corpus { width: 24; }
+    #corpus-bar #pick-release { width: 16; }
+    #corpus-bar #pick-size { width: 18; }
+    #corpus-bar #pick-treatment { width: 1fr; margin-right: 0; }
+    #corpus-bar .pick-text { width: auto; margin-right: 2; text-style: bold; }
     #corpus-state { height: 1; color: $text-muted; }
     #corpus-fields { display: none; }
     #stage-bar { height: 3; padding: 0 1; margin-top: 1; background: $panel; }
@@ -1108,12 +1190,16 @@ class LexichronApp(App):
         self.loaded_dir: Optional[Path] = self._corpus_dir(self.config)
         stub = (self.config.get("corpus") or {}).get("db_path_stub")
         self._root_initial = str(stub) if stub else str(last_root() or "")
-        self._corpus_infos: Dict[str, CorpusInfo] = {}
+        # The picker's corpora: what a corpus's treatments share (corpus_family) -> its entries,
+        # PICK_RAW for the corpus's own and each treatment under its name.
+        self._families: Dict[Tuple[str, str, str, str], Dict[str, CorpusInfo]] = {}
+        # The treatment in view before the picker moved to a corpus that does not have it:
+        # the name the treatment dialog starts with there (a treatment's 1-grams, then its 5-grams).
+        self._carry_treatment: Optional[str] = None
         # Acquire belongs to the raw corpus: pressing it on a treatment opens the corpus's own
         # entry, and this is the treatment to come back to when another stage is chosen.
         self._return_treatment: Optional[str] = None
         self._listed_dir: Optional[Path] = None
-        self._selecting = False
         self._populating = False
         self._bar_ready = False
         # The slurm section as saved (self.config follows the form as it is
@@ -1225,12 +1311,18 @@ class LexichronApp(App):
         # (New corpus); the identity fields themselves stay on the form,
         # hidden, so that saving and validation read them as before.
         with Vertical(id="corpus-block"):
-            with Horizontal(id="corpus-bar"):
+            with Horizontal(id="corpus-dir-bar"):
+                yield Label("Directory")
                 yield Input(value=self._root_initial, id="corpus-root", compact=True,
                             placeholder="corpus directory, e.g. /scratch/<you>/NLP_corpora/Google_Books")
-                yield Select([], allow_blank=True, id="corpus-select", compact=True, prompt="(corpora found there)")
                 yield Button("New corpus", id="corpus-new", compact=True)
-                yield Button("New treatment", id="treatment-new", compact=True, disabled=True)
+            # One dropdown per part of a corpus's identity, each listing what exists given
+            # the ones to its left; a part with one value is shown as text. The last is the
+            # treatment: the raw corpus (Acquire's), each treatment, and New treatment.
+            with Horizontal(id="corpus-bar"):
+                for part, prompt in PICKER_PARTS:
+                    yield Select([], allow_blank=True, id=f"pick-{part}", compact=True, prompt=prompt)
+                    yield Static("", id=f"pick-{part}-text", classes="pick-text")
             yield Static("", id="corpus-state")
         # The stage is chosen once, above the tabs: Settings, Run and Submit
         # act on it, and it stays in view whichever tab is open.
@@ -1537,6 +1629,8 @@ class LexichronApp(App):
                 self._open_corpus(back, stage=stage)
                 self._refresh_preview()
                 return
+        if self._ask_treatment(stage):
+            return
         self._show_stage(stage)
         self._refresh_preview()
 
@@ -1565,6 +1659,10 @@ class LexichronApp(App):
         self._log_shown: Optional[tuple] = None
         self.queued_jobs: Optional[set] = None
         self._bar_ready = True
+        if self._needs_treatment(self.stage):    # opened on a later stage of a raw corpus: that is Acquire's
+            self._show_stage("acquire")
+        elif self.stage == "acquire" and (self.config.get("corpus") or {}).get("treatment"):
+            self._show_stage("filter")           # a treatment's file opened on Acquire, which is the corpus's
         self._refresh_corpus_list()
         self._refresh_preview()
         self.refresh_jobs()
@@ -2111,33 +2209,129 @@ class LexichronApp(App):
             return None
 
     def _refresh_corpus_list(self) -> None:
-        """The corpora under the root on the bar, the current one selected."""
+        """The corpora under the directory on the bar as the picker's four
+        dropdowns, the current one chosen in each. A dropdown lists what
+        exists given the ones to its left; a part with a single value is
+        shown as text, and a Davies corpus has no release."""
         root_text = self.query_one("#corpus-root", Input).value.strip()
-        infos = scan_corpora(root_text) if root_text else []
-        self._corpus_infos = {str(i.dir): i for i in infos}
-        options = [(i.label, str(i.dir)) for i in infos]
-        current = self._corpus_dir(self.config)
-        if current and str(current) not in self._corpus_infos:
-            info = self._current_info()
-            c = self.config.get("corpus") or {}
-            n = c.get("ngram_size") or (self.config.get(self.stage) or {}).get("ngram_size")
-            options.insert(0, (info.label if info else f"{c.get('name')} · {c.get('release')} · {n}-grams",
-                               str(current)))
-        sel = self.query_one("#corpus-select", Select)
-        self._selecting = True
-        try:
-            sel.set_options(options)
-            if current and any(v == str(current) for _, v in options):
-                sel.value = str(current)
-        finally:
-            self._selecting = False
-        self._listed_dir = current
+        families: Dict[Tuple[str, str, str, str], Dict[str, CorpusInfo]] = {}
+
+        def add(info: CorpusInfo) -> None:
+            families.setdefault(corpus_family(info), {})[info.treatment or PICK_RAW] = info
+
+        for info in (scan_corpora(root_text) if root_text else []):
+            # a directory named like another release is not a corpus the form can hold
+            if info.source != "ngrams" or info.release in CHOICES["release"]:
+                add(info)
+        current = self._current_info()
+        if current is not None and (current.treatment or PICK_RAW) not in families.get(corpus_family(current), {}):
+            add(current)                         # a new corpus, or one under another directory
+        for key, entries in families.items():    # a treatment's corpus is listed with it
+            if PICK_RAW not in entries:
+                one = next(iter(entries.values()))
+                try:
+                    entries[PICK_RAW] = corpus_info(one.root, one.release or None, one.name,
+                                                    one.ngram_size if one.source == "ngrams" else None,
+                                                    source=one.source, unit=one.unit)
+                except (OSError, ValueError):
+                    pass
+        self._families = families
+
+        fam = corpus_family(current) if current is not None else None
+        corpora = sorted({(k[0], k[1]) for k in families})
+        releases = sorted({k[2] for k in families if fam and k[:2] == fam[:2] and k[2]})
+        sizes = sorted({k[3] for k in families if fam and k[:3] == fam[:3]},
+                       key=lambda v: (0, int(v)) if v.isdigit() else (1, len(v)))    # tokens before sentences
+        entries = families.get(fam, {}) if fam else {}
+        base = entries.get(PICK_RAW)
+        treatments: List[Tuple[str, str]] = []
+        if base is not None:
+            if has_own_output(base):             # filtered before treatments, or without one from the command line
+                treatments.append((f"(unnamed) · {short_state(base)}", PICK_RAW))
+            else:
+                treatments.append(("raw corpus" if base.database else "raw corpus · nothing acquired yet", PICK_RAW))
+            treatments += [(f"{t} · {short_state(i)}", t) for t, i in sorted(entries.items()) if t != PICK_RAW]
+            if base.database:
+                treatments.append(("New treatment…", PICK_NEW))
+        self._fill_pick("corpus", [(self._corpus_label(src, name), f"{src}:{name}") for src, name in corpora],
+                        f"{fam[0]}:{fam[1]}" if fam else None)
+        self._fill_pick("release", [(r, r) for r in releases], fam[2] if fam else None)
+        self._fill_pick("size", [(f"{v}-grams" if v.isdigit() else v, v) for v in sizes], fam[3] if fam else None)
+        self._fill_pick("treatment", treatments, (current.treatment or PICK_RAW) if current is not None else None,
+                        always_dropdown=True)
+        self._listed_dir = self._corpus_dir(self.config)
         try:
             root_dir = Path(expand_directory(root_text)) if root_text else None
         except ConfigError:
             root_dir = None
         if root_dir is not None and root_dir.is_dir():
             remember_root(root_dir)
+
+    @staticmethod
+    def _corpus_label(source: str, name: str) -> str:
+        if source != "davies":
+            return name
+        from lexichron.davies.formats import FORMATS
+        fmt = FORMATS.get(name)
+        return f"{fmt.label if fmt else name} · Davies"
+
+    def _fill_pick(self, part: str, options: List[Tuple[str, str]], value: Optional[str],
+                   always_dropdown: bool = False) -> None:
+        """One of the picker's dropdowns: its options and its value. With a
+        single value there is nothing to choose, and it is shown as text."""
+        sel = self.query_one(f"#pick-{part}", Select)
+        text = self.query_one(f"#pick-{part}-text", Static)
+        as_text = len(options) == 1 and not always_dropdown
+        sel.set_options(options)
+        if value is not None and any(v == value for _, v in options):
+            sel.value = value
+        sel.display = not as_text and (bool(options) or part == "corpus")
+        text.display = as_text
+        text.update(options[0][0] if as_text else "")
+
+    def _needs_treatment(self, stage: str, info: Optional[CorpusInfo] = None) -> bool:
+        """Whether ``stage`` cannot work on the corpus in view because it is
+        the raw corpus: in the UI every stage after Acquire works on a named
+        treatment. A corpus filtered without one (before treatments, or from
+        the command line) is left as it is, and so is one with nothing
+        acquired: there is no raw corpus to treat yet, and its settings for
+        the later stages can still be looked at."""
+        info = info or self._current_info()
+        return (stage != "acquire" and info is not None and info.database and not info.treatment
+                and not has_own_output(info))
+
+    def _ask_treatment(self, stage: str) -> bool:
+        """Ask which treatment ``stage`` is to work on when the raw corpus
+        is in view; True when it asked (the stage waits for the answer)."""
+        base = self._current_info()
+        if not self._needs_treatment(stage, base):
+            return False
+        names = list(base.treatments)
+        suggest = self._carry_treatment if self._carry_treatment and self._carry_treatment not in names else ""
+        self.push_screen(NewTreatment(base.label.replace(" · raw corpus", ""), names, None,
+                                      self._vocabulary_first(base), for_stage=stage, suggest=suggest or ""),
+                         lambda name: self._enter_treatment(name, stage) if name else None)
+        return True
+
+    def _enter_treatment(self, name: str, stage: str) -> None:
+        """Open treatment ``name`` of the corpus in view on ``stage`` (or on
+        Filter when it has not got that far), creating it if it is new."""
+        info = self._current_info(treatment=name)
+        if info is None:
+            return
+        if not info.dir.is_dir():
+            self._start_new_treatment(name)
+            return
+        self._open_corpus(info, stage=stage)
+        self._refresh_preview()
+
+    @staticmethod
+    def _vocabulary_first(base: CorpusInfo) -> str:
+        if base.source == "davies" and base.unit != "tokens" or base.source == "ngrams" and base.ngram_size > 1:
+            what = "tokens" if base.source == "davies" else "1-grams"
+            return (f" Its n-grams are filtered against the vocabulary of the same treatment of the {what}: "
+                    f"make that one first, under the same name.")
+        return ""
 
     def _refresh_corpus_state(self) -> None:
         """The line under the bar, the corpus line on the form, and which
@@ -2152,33 +2346,96 @@ class LexichronApp(App):
             line = f"Corpus: {info.label}  ({info.dir})"
             if info.treatment:                   # Acquire's database is not this treatment's alone
                 state += " · the raw database is the corpus's, shared by its treatments"
+            elif self._needs_treatment("filter", info) and not info.treatments:
+                state += " · Filter asks for a treatment's name"
         self.query_one("#corpus-state", Static).update(state)
         self.query_one("#corpus-line", Static).update(line)
-        new = self.query_one("#treatment-new", Button)
-        new.disabled = info is None or not info.database
-        new.tooltip = ("Another version of this corpus, filtered its own way" if not new.disabled else
-                       "A treatment is a way of filtering a corpus that has been acquired: choose a corpus and "
-                       "run Acquire first")
         pre = stage_prerequisites(info)
+        if self._needs_treatment("filter", info):
+            # the raw corpus: the later stages are a treatment's, and pressing one asks which
+            ask = ("works on a treatment of this corpus: asks which" if info.treatments else
+                   "works on a treatment of this corpus: asks for a name")
+            pre = {name: (None if name == "acquire" or name == "filter" or info.treatments else why)
+                   for name, why in pre.items()}
+            tips = {name: ask for name in pre if name != "acquire" and not pre[name]}
+        else:
+            tips = {}
         for name, (_, desc) in STAGES.items():
             btn = self.query_one(f"#stage-btn-{name}", Button)
             btn.disabled = bool(pre.get(name))
-            btn.tooltip = pre.get(name) or desc
+            btn.tooltip = pre.get(name) or (f"{desc}. On the raw corpus it {tips[name]}" if name in tips else desc)
 
     @on(Input.Changed, "#corpus-root")
     def _corpus_root_changed(self) -> None:
         if self._bar_ready:
             self._refresh_corpus_list()
 
-    @on(Select.Changed, "#corpus-select")
-    def _corpus_chosen(self, event: Select.Changed) -> None:
-        if self._selecting or event.value is Select.NULL:
+    @on(Select.Changed, "#pick-corpus")
+    def _pick_corpus_changed(self, event: Select.Changed) -> None:
+        self._pick_changed("corpus", event.value)
+
+    @on(Select.Changed, "#pick-release")
+    def _pick_release_changed(self, event: Select.Changed) -> None:
+        self._pick_changed("release", event.value)
+
+    @on(Select.Changed, "#pick-size")
+    def _pick_size_changed(self, event: Select.Changed) -> None:
+        self._pick_changed("size", event.value)
+
+    def _pick_changed(self, part: str, value: Any) -> None:
+        """The user chose another corpus, release or size: open the nearest
+        corpus that has it, keeping the other parts where that corpus has
+        them, and the treatment in view where it has that too. Filling the
+        dropdowns raises the same event with the value already in view,
+        which is nothing to do."""
+        if value is Select.NULL or not self._bar_ready:
             return
-        chosen = str(event.value)
-        current = self._corpus_dir(self.config)
-        if current and chosen == str(current):
+        current = self._current_info()
+        now = corpus_family(current) if current is not None else None
+        want = {"corpus": f"{now[0]}:{now[1]}" if now else None, "release": now[2] if now else None,
+                "size": now[3] if now else None}
+        if want[part] == str(value):
             return
-        info = self._corpus_infos.get(chosen)
+        want[part] = str(value)
+        source, _, name = str(want["corpus"] or "").partition(":")
+        keys = [k for k in self._families if k[:2] == (source, name)]
+        if not keys:
+            return
+        releases = sorted({k[2] for k in keys})
+        release = want["release"] if want["release"] in releases else releases[-1]      # else the newest
+        sizes = [k[3] for k in keys if k[2] == release]
+        size = want["size"] if want["size"] in sizes else sorted(sizes)[0]
+        entries = self._families[(source, name, release, size)]
+        prefer = current.treatment if current is not None else None
+        prefer = prefer or self._return_treatment or self._carry_treatment
+        base = entries.get(PICK_RAW)
+        names = sorted(t for t in entries if t != PICK_RAW)
+        if self.stage == "acquire" and current is not None and not self._return_treatment:
+            treatment = None                     # on Acquire the raw corpus is what was in view
+        else:
+            treatment = default_treatment(names, has_own_output(base), prefer)
+        info = entries.get(treatment or PICK_RAW)
+        if info is None:
+            return
+        self._open_corpus(info)
+        # the treatment left behind is the name to start with here (its 5-grams after its 1-grams)
+        self._carry_treatment = prefer if prefer and not info.treatment else None
+
+    @on(Select.Changed, "#pick-treatment")
+    def _pick_treatment_changed(self, event: Select.Changed) -> None:
+        if event.value is Select.NULL or not self._bar_ready:
+            return
+        current = self._current_info()
+        if current is None:
+            return
+        value, now = str(event.value), current.treatment or PICK_RAW
+        if value == now:
+            return
+        if value == PICK_NEW:
+            self.query_one("#pick-treatment", Select).value = now      # the dropdown shows what is in view
+            self._treatment_new_pressed()
+            return
+        info = self._families.get(corpus_family(current), {}).get(value)
         if info is not None:
             self._open_corpus(info)
 
@@ -2187,19 +2444,15 @@ class LexichronApp(App):
         root = self.query_one("#corpus-root", Input).value.strip()
         self.push_screen(NewCorpus(root), lambda d: self._start_new_corpus(d) if d else None)
 
-    @on(Button.Pressed, "#treatment-new")
     def _treatment_new_pressed(self) -> None:
+        """New treatment… on the treatment dropdown."""
         base = self._current_info(treatment=None)
         if base is None:
             return
         current = (self.config.get("corpus") or {}).get("treatment")
-        first = ""
-        if base.source == "davies" and base.unit != "tokens" or base.source == "ngrams" and base.ngram_size > 1:
-            what = "tokens" if base.source == "davies" else "1-grams"
-            first = (f" Its n-grams are filtered against the vocabulary of the same treatment of the {what}: "
-                     f"make that one first, under the same name.")
         self.push_screen(NewTreatment(base.label.replace(" · raw corpus", ""), list(base.treatments),
-                                      str(current) if current else None, first),
+                                      str(current) if current else None, self._vocabulary_first(base),
+                                      suggest=self._carry_treatment or ""),
                          lambda name: self._start_new_treatment(name) if name else None)
 
     def _start_new_treatment(self, name: str) -> None:
@@ -2266,16 +2519,19 @@ class LexichronApp(App):
             self.explicit_project = None
         self.reopened = False
         self._return_treatment = None
+        self._carry_treatment = None
         self.config = cfg
         self.loaded_dir = info.dir
         self._saved_slurm = dict(cfg.get("slurm") or {})
         self._populate_form(cfg)
         pre = stage_prerequisites(info)
         wanted = stage or self.stage
-        if info.treatment and wanted == "acquire":
-            wanted = "filter"               # Acquire is the raw corpus's; a treatment begins at Filter
+        if self._needs_treatment(wanted, info):
+            wanted = "acquire"              # the raw corpus is Acquire's: the rest work on a treatment
         if pre.get(wanted):
             wanted = next(name for name in STAGES if not pre.get(name))
+        if info.treatment and wanted == "acquire":
+            wanted = "filter"               # and Acquire is the raw corpus's: a treatment begins at Filter
         self._show_stage(wanted)
         self._refresh_preview()
 
@@ -2397,6 +2653,8 @@ class LexichronApp(App):
     def _run_pressed(self) -> None:
         if self.proc and self.proc.poll() is None:
             self.notify("A run is already in progress", severity="warning")
+            return
+        if self._ask_treatment(self.stage):
             return
         self._save(lambda path: self._guard_overwrite("run", lambda confirmed: self._start_run(path, confirmed)))
 
@@ -2596,6 +2854,8 @@ class LexichronApp(App):
 
     @on(Button.Pressed, "#write-sbatch")
     def _write_sbatch_pressed(self) -> None:
+        if self._ask_treatment(self.stage):
+            return
         self._save(lambda path: self._guard_overwrite("job", self._write_sbatch))
 
     def _clear_for_array(self, assume_yes: bool) -> Optional[str]:
@@ -2629,6 +2889,8 @@ class LexichronApp(App):
 
     @on(Button.Pressed, "#submit")
     def _submit_pressed(self) -> None:
+        if self._ask_treatment(self.stage):
+            return
         self._save(lambda path: self._guard_overwrite("job", self._submit))
 
     def _submit(self, assume_yes: bool) -> None:
