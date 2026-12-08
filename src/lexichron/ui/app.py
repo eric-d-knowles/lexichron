@@ -34,6 +34,7 @@ from rich.text import Text
 from textual import on, work
 from textual.message import Message
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -115,6 +116,43 @@ def last_root() -> Optional[Path]:
         return None
     p = Path(text) if text else None
     return p if p and p.is_dir() else None
+
+
+def suggested_root(kind: str = "Google_Books") -> Optional[str]:
+    """Where corpora of this kind usually go on this machine: under the
+    user's scratch directory, when there is one. The directory fields
+    offer it, and Tab accepts it."""
+    user = os.environ.get("USER") or ""
+    for base in (os.environ.get("SCRATCH"), f"/scratch/{user}" if user else None):
+        if base and Path(base).is_dir():
+            return f"{base.rstrip('/')}/NLP_corpora/{kind}"
+    return None
+
+
+class SuggestInput(Input):
+    """A text field that offers a value while it is empty: the suggestion
+    is its placeholder, and Tab puts it in the field to keep or edit. With
+    anything typed, or nothing to offer, Tab moves on as everywhere else."""
+
+    BINDINGS = [Binding("tab", "accept_suggestion", "Accept the suggestion", show=False)]
+
+    def __init__(self, *args: Any, suggestion: Optional[str] = None, fallback: str = "", **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._fallback = fallback
+        self.suggest(suggestion)
+
+    def suggest(self, suggestion: Optional[str]) -> None:
+        self.suggestion = suggestion or ""
+        self.placeholder = f"{self.suggestion}  (Tab to accept)" if self.suggestion else self._fallback
+
+    def check_action(self, action: str, parameters: tuple) -> Optional[bool]:
+        if action == "accept_suggestion":
+            return bool(self.suggestion) and not self.value      # else Tab is the screen's: the next field
+        return True
+
+    def action_accept_suggestion(self) -> None:
+        self.value = self.suggestion
+        self.cursor_position = len(self.value)
 
 
 def last_settings_path() -> Optional[Path]:
@@ -451,7 +489,8 @@ class NewCorpus(ModalScreen[Optional[Dict[str, Any]]]):
                              id="new-source", compact=True)
             with Horizontal(classes="row"):
                 yield Label("Corpus directory")
-                yield Input(value=self.root, id="new-root", compact=True, placeholder="/scratch/<you>/NLP_corpora/Google_Books")
+                yield SuggestInput(value=self.root, id="new-root", compact=True, suggestion=suggested_root(),
+                                   fallback="/scratch/<you>/NLP_corpora/Google_Books")
             with Horizontal(classes="row", id="new-row-release"):
                 yield Label("Release")
                 yield Static(CHOICES["release"][0], id="new-release")
@@ -494,6 +533,7 @@ class NewCorpus(ModalScreen[Optional[Dict[str, Any]]]):
         self.query_one("#new-row-release").display = not davies
         self.query_one("#new-row-size").display = not davies
         self.query_one("#new-row-unit").display = davies
+        self.query_one("#new-root", SuggestInput).suggest(suggested_root("Davies" if davies else "Google_Books"))
         names = self.query_one("#new-name", Select)
         names.set_options([(c, c) for c in (DAVIES_CORPORA if davies else NGRAM_CORPORA)])
         if davies and len(DAVIES_CORPORA) == 1:
@@ -541,6 +581,30 @@ def has_own_output(info: Optional[CorpusInfo]) -> bool:
     new ones: in the UI, filtering starts by naming a treatment."""
     return info is not None and not info.treatment and bool(info.pivoted or info.processed or info.searches
                                                             or info.ensembles)
+
+
+def corpus_notice(info: Optional[CorpusInfo], needs_treatment: bool) -> str:
+    """What the corpus bar has to say that its dropdowns do not show, or
+    nothing: the dropdowns give the corpus and how far each treatment has
+    got, so this speaks only when something is in the user's way. It is
+    written into the box's bottom border, which costs no row and does not
+    move the rest of the screen when it comes and goes; keep each short
+    enough for a narrow terminal."""
+    if info is None:
+        return "No corpus chosen: pick one, or New corpus to acquire one"
+    if not info.database and not info.pivoted:
+        return "Nothing acquired yet: run Acquire"
+    if needs_treatment:
+        return "" if info.treatments else "Filter asks for a treatment's name"
+    lone = info.source == "davies" and info.unit == "tokens" or info.source == "ngrams" and info.ngram_size == 1
+    if not lone and not info.pivoted and not info.vocabulary:
+        # Filter is offered all the same (the stage refuses a vocabulary that is not there,
+        # and No vocabulary filters by the rules alone): this says beforehand what it will ask for.
+        first = "the tokens" if info.source == "davies" else "the 1-grams"
+        if info.treatment:
+            first += f" as treatment {info.treatment}"
+        return f"No vocabulary yet: filter {first} first, or set No vocabulary"
+    return ""
 
 
 def short_state(info: CorpusInfo) -> str:
@@ -1048,7 +1112,8 @@ class LexichronApp(App):
     .row Label { width: 22; }
     /* The corpus sits in its own titled box; a blank line separates it from
        the stage bar, which keeps the panel colour of the tabs below. */
-    #corpus-block { height: auto; margin: 0 1; padding: 0 1; border: round $primary; background: $boost; }
+    #corpus-block { height: auto; margin: 0 1; padding: 0 1; border: round $primary; background: $boost;
+                    border-subtitle-align: left; border-subtitle-color: $warning; }
     #corpus-dir-bar, #corpus-bar { height: 1; }
     #corpus-dir-bar Label, #corpus-bar Label { width: auto; margin-right: 1; color: $text-muted; }
     #corpus-dir-bar #corpus-root { width: 1fr; }
@@ -1059,7 +1124,6 @@ class LexichronApp(App):
     #corpus-bar #pick-size { width: 18; }
     #corpus-bar #pick-treatment { width: 1fr; margin-right: 0; }
     #corpus-bar .pick-text { width: auto; margin-right: 2; text-style: bold; }
-    #corpus-state { height: 1; color: $text-muted; }
     #corpus-fields { display: none; }
     #stage-bar { height: 3; padding: 0 1; margin-top: 1; background: $panel; }
     #stage-bar Label { width: auto; height: 3; content-align: left middle; padding-right: 2; }
@@ -1313,8 +1377,9 @@ class LexichronApp(App):
         with Vertical(id="corpus-block"):
             with Horizontal(id="corpus-dir-bar"):
                 yield Label("Directory")
-                yield Input(value=self._root_initial, id="corpus-root", compact=True,
-                            placeholder="corpus directory, e.g. /scratch/<you>/NLP_corpora/Google_Books")
+                yield SuggestInput(value=self._root_initial, id="corpus-root", compact=True,
+                                   suggestion=suggested_root(),
+                                   fallback="corpus directory, e.g. /scratch/<you>/NLP_corpora/Google_Books")
                 yield Button("New corpus", id="corpus-new", compact=True)
             # One dropdown per part of a corpus's identity, each listing what exists given
             # the ones to its left; a part with one value is shown as text. The last is the
@@ -1323,7 +1388,6 @@ class LexichronApp(App):
                 for part, prompt in PICKER_PARTS:
                     yield Select([], allow_blank=True, id=f"pick-{part}", compact=True, prompt=prompt)
                     yield Static("", id=f"pick-{part}-text", classes="pick-text")
-            yield Static("", id="corpus-state")
         # The stage is chosen once, above the tabs: Settings, Run and Submit
         # act on it, and it stays in view whichever tab is open.
         with Horizontal(id="stage-bar"):
@@ -2334,21 +2398,11 @@ class LexichronApp(App):
         return ""
 
     def _refresh_corpus_state(self) -> None:
-        """The line under the bar, the corpus line on the form, and which
+        """The corpus bar's notice, the corpus line on the form, and which
         stage buttons are live: a stage needs what the one before it made."""
         info = self._current_info()
-        if info is None:
-            state = "No corpus chosen: pick one above, or New corpus to acquire one."
-            line = "Corpus: none chosen (use the corpus bar above)"
-        else:
-            where = f"settings {info.settings}" if info.settings else "no settings file yet (Save writes one)"
-            state = f"{info.label}: {info.state} · {where}"
-            line = f"Corpus: {info.label}  ({info.dir})"
-            if info.treatment:                   # Acquire's database is not this treatment's alone
-                state += " · the raw database is the corpus's, shared by its treatments"
-            elif self._needs_treatment("filter", info) and not info.treatments:
-                state += " · Filter asks for a treatment's name"
-        self.query_one("#corpus-state", Static).update(state)
+        line = f"Corpus: {info.label}  ({info.dir})" if info else "Corpus: none chosen (use the corpus bar above)"
+        self.query_one("#corpus-block").border_subtitle = corpus_notice(info, self._needs_treatment("filter", info))
         self.query_one("#corpus-line", Static).update(line)
         pre = stage_prerequisites(info)
         if self._needs_treatment("filter", info):
@@ -3031,6 +3085,7 @@ class LexichronApp(App):
         if found is not None and corpus_dir == self._corpus_dir(self.config):
             self._set_inspect_candidates(corpus_dir, found)
             if self._bar_ready:
+                self._refresh_corpus_list()              # the treatments' states in the dropdown,
                 self._refresh_corpus_state()             # and the stage buttons: a finished run opens the next stage
         self._follow_running_ensemble(snap["docs"])
         self._follow_running_measure(snap["docs"])

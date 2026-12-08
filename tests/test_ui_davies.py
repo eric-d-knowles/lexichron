@@ -11,7 +11,7 @@ textual = pytest.importorskip("textual")
 from textual.widgets import Button, Input, Select, Static  # noqa: E402
 
 from lexichron.ui.app import LexichronApp, NewCorpus  # noqa: E402
-from ui_pick import options, pick, shown  # noqa: E402
+from ui_pick import notice, options, pick, shown  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -74,9 +74,8 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             assert "acquire_davies(" in call and "source_dir='/data/COHA'" in call and "ngram_size" not in call
             # sentences are acquired but there is no vocabulary yet. Filter is offered all the same, as
             # for n-grams: with No vocabulary the rules alone do the filtering; the state line says which
-            state = str(app.query_one("#corpus-state", Static).content)
-            assert state.startswith("COHA · Davies · sentences: acquired · not filtered (no token vocabulary yet")
-            assert "No vocabulary" in state
+            assert "COHA · Davies · sentences" in str(app.query_one("#corpus-line", Static).content)
+            assert notice(app) == "Filter asks for a treatment's name"       # the raw corpus: see test_corpus_picker
             assert not app.query_one("#stage-btn-filter", Button).disabled
             assert app.query_one("#stage-btn-tune", Button).disabled
             # filtering against a vocabulary that is not there is refused by the stage, which says what to do
@@ -96,7 +95,7 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             assert not app.query_one("#stage-btn-filter", Button).disabled
             tune = app.query_one("#stage-btn-tune", Button)
             assert tune.disabled and "sentences" in tune.tooltip
-            assert "no vocabulary yet" in str(app.query_one("#corpus-state", Static).content)
+            assert options(app, "treatment") == ["raw corpus", "New treatment…"]
             assert app.query_one("#f-acquire_davies-source_dir", Input).value == ""      # nothing carried over
             # once the tokens are filtered the sentences can be, and once pivoted, tuned
             _db(tokens / "tokens_processed.db")
@@ -104,7 +103,7 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             _db(sentences / "sentences_pivoted.db")
             pick(app, sentences)
             await _settle(app, pilot)
-            assert "no token vocabulary" not in str(app.query_one("#corpus-state", Static).content)
+            assert notice(app) == "" and options(app, "treatment")[0] == "(unnamed) · filtered"
             assert not app.query_one("#stage-btn-tune", Button).disabled
             assert app.query_one("#stage-btn-measure", Button).disabled
             # an n-gram corpus gets the n-gram Acquire form back
@@ -155,7 +154,7 @@ def test_new_davies_corpus_and_its_settings_file(tmp_path):
             assert app.project_path == root / "coha" / "token_files" / "lexichron.yaml"
             assert app.query_one("#stage-acquire_davies").display
             assert app.query_one("#stage-btn-filter", Button).disabled
-            assert "COHA · Davies · tokens" in str(app.query_one("#corpus-state", Static).content)
+            assert "COHA · Davies · tokens" in str(app.query_one("#corpus-line", Static).content)
             assert shown(app) == {"corpus": "COHA · Davies", "release": None, "size": "tokens", "treatment": ".raw"}
             # fill in the Acquire form and save
             app.query_one("#f-acquire_davies-source_dir", Input).value = "/data/english-corpora/COHA"
@@ -260,7 +259,7 @@ def test_what_a_run_writes_appears_in_inspect_and_opens_the_next_stage(tmp_path)
             assert [label for label, _ in listed._options if label] == ["tokens.db"]
             listed.value = str(tokens / "tokens.db")
             await pilot.pause()
-            assert "no vocabulary yet" in str(app.query_one("#corpus-state", Static).content)
+            assert options(app, "treatment")[0] == "raw corpus"
             # the filter run finishes
             _db(tokens / "tokens_processed.db")
             (tokens / "tokens_processed.db" / "whitelist.txt").write_text("word\t1\n")
@@ -269,7 +268,7 @@ def test_what_a_run_writes_appears_in_inspect_and_opens_the_next_stage(tmp_path)
             assert [label for label, _ in listed._options if label] == [
                 "tokens.db", "tokens_processed.db", "tokens_processed.db/whitelist.txt"]
             assert listed.value == str(tokens / "tokens.db")                        # the choice is kept
-            assert "the vocabulary is built" in str(app.query_one("#corpus-state", Static).content)
+            assert options(app, "treatment")[0] == "(unnamed) · filtered"       # the dropdown follows the run
             # nothing changed: the list is left alone
             before = app._inspect_listed
             app._apply_status(app._collect_status())

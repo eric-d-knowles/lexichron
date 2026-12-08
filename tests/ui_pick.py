@@ -27,6 +27,11 @@ def shown(app):
     return out
 
 
+def notice(app):
+    """What the corpus box says in its bottom border (nothing, usually)."""
+    return str(app.query_one("#corpus-block").border_subtitle or "")
+
+
 def choose(app, part, value):
     """Choose a value in one dropdown."""
     app.query_one(f"#pick-{part}", Select).value = value

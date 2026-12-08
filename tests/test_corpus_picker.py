@@ -12,7 +12,7 @@ from textual.widgets import Button, Input, Select, Static  # noqa: E402
 from lexichron.ui.app import (LexichronApp, NewTreatment, PICK_NEW, PICK_RAW, default_treatment,  # noqa: E402
                               has_own_output)
 from lexichron.corpora import corpus_info  # noqa: E402
-from ui_pick import choose, options, shown  # noqa: E402
+from ui_pick import choose, notice, options, shown  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +96,7 @@ def test_each_part_of_a_corpus_is_a_dropdown_of_what_exists(corpora):
             # nothing chosen: the corpora there, and nothing further to choose from yet
             assert options(app, "corpus") == ["COHA · Davies", "eng", "eng-gb", "eng-us"]
             assert shown(app) == {"corpus": None, "release": None, "size": None, "treatment": None}
+            assert notice(app).startswith("No corpus chosen")
             assert not app.query_one("#pick-release", Select).display
 
             # a corpus: its smallest n-grams, and its only treatment there. The release is text: there is
@@ -114,6 +115,8 @@ def test_each_part_of_a_corpus_is_a_dropdown_of_what_exists(corpora):
             await _settle(app, pilot)
             assert shown(app)["size"] == "5" and shown(app)["treatment"] == "occfem"
             assert app.project_path == eng / "5gram_files" / "treatments" / "occfem" / "lexichron.yaml"
+            assert notice(app) == ""                     # nothing in the way: the box says nothing
+            assert not app.query("#corpus-state")        # and has no third row
             assert options(app, "treatment") == ["raw corpus", "occfem · filtered", "traits · not filtered",
                                                  "New treatment…"]
             assert app.stage == "filter"
@@ -121,6 +124,8 @@ def test_each_part_of_a_corpus_is_a_dropdown_of_what_exists(corpora):
             await _settle(app, pilot)
             assert app.project_path == eng / "5gram_files" / "treatments" / "traits" / "lexichron.yaml"
             assert "treatment='traits'" in str(app.query_one("#call").content)
+            # not filtered, and its 1-grams were never filtered under this name: said before Filter is run
+            assert notice(app) == "No vocabulary yet: filter the 1-grams as treatment traits first, or set No vocabulary"
 
             # the 1-grams have no such treatment: the raw corpus, on Acquire, and Filter offers the name
             choose(app, "size", "1")
@@ -150,7 +155,7 @@ def test_each_part_of_a_corpus_is_a_dropdown_of_what_exists(corpora):
                                   "treatment": PICK_RAW}
             assert not app.query_one("#pick-size", Select).display
             assert app.stage == "acquire"
-            assert "Filter asks for a treatment's name" in str(app.query_one("#corpus-state", Static).content)
+            assert notice(app) == "Filter asks for a treatment's name"
 
             # a corpus filtered without a treatment is listed as unnamed, and works as it did
             choose(app, "corpus", "ngrams:eng-us")
@@ -305,3 +310,66 @@ def test_a_treatments_file_opens_on_filter(tmp_path):
         _clean(app)
 
     asyncio.run(scenario())
+
+
+def test_tab_accepts_the_suggested_directory(tmp_path, monkeypatch):
+    """An empty directory field offers the usual place under the user's
+    scratch directory, and Tab puts it in the field. With something typed,
+    or nothing to offer, Tab goes to the next field as it always did."""
+    from lexichron.ui.app import NewCorpus, SuggestInput, suggested_root
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("SCRATCH", str(scratch))
+    assert suggested_root() == f"{scratch}/NLP_corpora/Google_Books"
+
+    async def scenario():
+        app = LexichronApp(None)
+        async with app.run_test(size=(160, 50)) as pilot:
+            await _settle(app, pilot)
+            root = app.query_one("#corpus-root", SuggestInput)
+            assert root.value == "" and root.placeholder == f"{scratch}/NLP_corpora/Google_Books  (Tab to accept)"
+            root.focus()
+            await pilot.pause()
+            await pilot.press("tab")
+            await _settle(app, pilot)
+            assert root.value == f"{scratch}/NLP_corpora/Google_Books" and app.focused is root
+            await pilot.press("tab")                     # filled in: Tab moves on
+            await pilot.pause()
+            assert app.focused is not root and root.value == f"{scratch}/NLP_corpora/Google_Books"
+            # the New corpus dialog offers the place for the kind of corpus
+            root.value = ""
+            await pilot.pause()
+            app._corpus_new_pressed()
+            await _settle(app, pilot)
+            assert isinstance(app.screen, NewCorpus)
+            new = app.screen.query_one("#new-root", SuggestInput)
+            app.screen.query_one("#new-source", Select).value = "davies"
+            await pilot.pause()
+            new.focus()
+            await pilot.pause()
+            await pilot.press("tab")
+            await pilot.pause()
+            assert new.value == f"{scratch}/NLP_corpora/Davies"
+        _clean(app)
+
+    asyncio.run(scenario())
+
+    # no scratch directory: the hint stays a hint, and Tab is only Tab
+    monkeypatch.delenv("SCRATCH")
+    monkeypatch.setenv("USER", "nobody-here")
+    assert suggested_root() is None
+
+    async def without():
+        app = LexichronApp(None)
+        async with app.run_test(size=(160, 50)) as pilot:
+            await _settle(app, pilot)
+            root = app.query_one("#corpus-root", SuggestInput)
+            assert "<you>" in root.placeholder
+            root.focus()
+            await pilot.pause()
+            await pilot.press("tab")
+            await pilot.pause()
+            assert root.value == "" and app.focused is not root
+        _clean(app)
+
+    asyncio.run(without())

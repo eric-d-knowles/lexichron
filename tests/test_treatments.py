@@ -273,8 +273,8 @@ def test_new_treatment_on_the_corpus_bar_and_acquire_on_the_raw_corpus(tmp_path,
             await pilot.pause()
             assert app.stage == "acquire" and app.project_path == d / "lexichron.yaml"
             assert app.query_one("#f-acquire-workers").value == "7"
-            assert "raw corpus" in str(app.query_one("#corpus-state").content)
-            assert "the raw database of 1 treatment (occfem)" in str(app.query_one("#corpus-state").content)
+            assert options(app, "treatment") == ["raw corpus", "occfem · not filtered", "New treatment…"]
+            assert "raw corpus" in str(app.query_one("#corpus-line").content)
             assert "treatment=" not in str(app.query_one("#call").content)
             # ... and any other stage goes back to the treatment
             app.query_one("#stage-btn-filter", Button).press()

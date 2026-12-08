@@ -629,13 +629,16 @@ lexichron-0.16.0.sif`), everything works except Submit and the job table.
 Two bars sit above the tabs:
 
 - **Corpus**: the corpus everything acts on. Type the directory that holds
-  your corpora on the first row. The second row has a dropdown for each
+  your corpora on the first row; while the field is empty it offers the
+  usual place under your scratch directory, and Tab accepts it. The second row has a dropdown for each
   part of a corpus's identity: the corpus, its release, the n-gram size
   (for a Davies corpus, tokens or sentences), and the treatment. Each
   lists what exists given the choices to its left, and a part with only
   one value is shown as plain text. Changing one keeps the others where it
-  can and opens that corpus's settings file; the line beneath says how far
-  it has got (acquired, filtered, searches, ensembles). *New corpus* sets
+  can and opens that corpus's settings file. Each treatment's entry says
+  how far it has got (filtered, searches, ensembles). The box's bottom
+  border speaks only when something is in the way: nothing acquired yet,
+  or no vocabulary to filter against. *New corpus* sets
   up one that does not exist yet and takes you to Acquire. See [Several
   versions of one corpus](#several-versions-of-one-corpus) for the
   treatment dropdown.

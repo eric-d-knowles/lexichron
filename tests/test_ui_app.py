@@ -8,7 +8,7 @@ textual = pytest.importorskip("textual")
 from textual.widgets import Collapsible, Select  # noqa: E402
 
 from lexichron.ui.app import NewCorpus, FixedValue, LexichronApp  # noqa: E402
-from ui_pick import options, pick, shown  # noqa: E402
+from ui_pick import notice, options, pick, shown  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -1132,7 +1132,7 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
         async with app.run_test(size=(160, 50)) as pilot:
             await pilot.pause()
             await app.workers.wait_for_complete()
-            assert "No corpus chosen" in str(app.query_one("#corpus-state", Static).content)
+            assert "No corpus chosen" in notice(app)
             assert not app.query_one("#stage-btn-filter", Button).disabled      # nothing chosen: nothing greyed
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
@@ -1145,8 +1145,8 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             assert app.query_one("#f-filter-min_len", Input).value == "9"         # the file's settings are on the form
             assert app.query_one("#f-corpus-name").value == "eng"
             assert app.query_one("#f-slurm-account", Input).value == "proj_x"
-            state = str(app.query_one("#corpus-state", Static).content)
-            assert state.startswith("eng · 20200217 · 1-grams: acquired · not filtered") and "settings" in state
+            assert options(app, "treatment") == ["raw corpus", "New treatment…"]
+            assert notice(app) == "Filter asks for a treatment's name"
             assert "Corpus: eng · 20200217 · 1-grams" in str(app.query_one("#corpus-line", Static).content)
             assert not app.query_one("#stage-btn-filter", Button).disabled
             assert app.query_one("#stage-btn-tune", Button).disabled and "Filter first" in app.query_one("#stage-btn-tune", Button).tooltip
@@ -1159,7 +1159,7 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             assert app.query_one("#f-corpus-name").value == "eng-us" and app.query_one("#f-corpus-ngram_size").value == "5"
             assert app.query_one("#f-filter-min_len", Input).value == "3"          # back to the default: nothing carried over
             assert not app.query_one("#stage-btn-tune", Button).disabled and not app.query_one("#stage-btn-train", Button).disabled
-            assert "acquired · filtered" in str(app.query_one("#corpus-state", Static).content)
+            assert options(app, "treatment")[0] == "(unnamed) · filtered" and notice(app) == ""
         _assert_clean(app)
 
     asyncio.run(scenario())
@@ -1193,7 +1193,7 @@ def test_new_corpus_dialog_starts_at_acquire(tmp_path):
             assert app.config["corpus"] == {"db_path_stub": str(root), "release": "20200217", "name": "ger", "ngram_size": 3}
             assert app.project_path == root / "20200217" / "ger" / "3gram_files" / "lexichron.yaml"
             assert app.query_one("#stage-btn-filter", Button).disabled and app.query_one("#stage-btn-train", Button).disabled
-            assert "new: nothing acquired yet" in str(app.query_one("#corpus-state", Static).content)
+            assert notice(app) == "Nothing acquired yet: run Acquire"
             # it is in the list as the current corpus, though nothing is on disk yet
             assert shown(app) == {"corpus": "ger", "release": "20200217", "size": "3-grams", "treatment": ".raw"}
             assert options(app, "treatment") == ["raw corpus · nothing acquired yet"]
