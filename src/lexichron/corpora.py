@@ -5,6 +5,12 @@ n-gram size, kept at ``<root>/<release>/<name>/<N>gram_files/`` with
 its database, its pivoted database, its tuning searches, its model
 ensembles and its settings file. The UI's corpus bar lists what a root
 holds and says how far each has got; the stage buttons follow.
+
+One acquired corpus can be filtered more than one way. A *treatment* is a
+named version of what Filter and the stages after it make, kept under
+``<corpus directory>/treatments/<name>/`` with its own settings file; the
+raw database is acquired once and shared. Without a name, everything is in
+the corpus directory itself, as it was before treatments existed.
 """
 from __future__ import annotations
 
@@ -14,12 +20,37 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 __all__ = ["CorpusInfo", "CorpusLayout", "corpus_info", "corpus_layout", "training_layout", "scan_corpora",
-           "stage_prerequisites",
-           "SETTINGS_FILENAME", "SOURCES", "UNITS"]
+           "stage_prerequisites", "check_treatment", "list_treatments",
+           "SETTINGS_FILENAME", "SOURCES", "UNITS", "TREATMENTS_DIRNAME"]
 
 SETTINGS_FILENAME = "lexichron.yaml"
+TREATMENTS_DIRNAME = "treatments"
 _RELEASE = re.compile(r"^\d{8}$")
 _FILES_DIR = re.compile(r"^(\d)gram_files$")
+_TREATMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def check_treatment(treatment: Optional[str]) -> Optional[str]:
+    """``treatment`` as a directory name, or None for none given (None or
+    blank). A name is letters, digits, ``-`` and ``_``, starting with a
+    letter or digit: it becomes a directory and part of job names, so
+    anything else raises ``ValueError``."""
+    if treatment is None or not str(treatment).strip():
+        return None
+    name = str(treatment).strip()
+    if not _TREATMENT.match(name):
+        raise ValueError(f"a treatment's name is letters, digits, - and _ (it names a directory), got {name!r}")
+    return name
+
+
+def list_treatments(raw_dir: str | Path) -> List[str]:
+    """The named treatments of the corpus whose raw database is in
+    ``raw_dir``: the directories under its ``treatments/``, sorted."""
+    d = Path(raw_dir) / TREATMENTS_DIRNAME
+    try:
+        return sorted(p.name for p in d.iterdir() if p.is_dir() and _TREATMENT.match(p.name))
+    except OSError:
+        return []
 
 
 @dataclass(frozen=True)
@@ -28,13 +59,20 @@ class CorpusLayout:
     the safeguards and the UI get their paths here, so a corpus of another
     kind needs one more function that returns this, and nothing else has to
     know how its directory is named."""
-    dir: Path                       # the corpus directory: databases, tuning/, models/, lexichron.yaml
-    raw_db: Path                    # what acquire writes
+    dir: Path                       # where filter, tune, train and measure write, and the settings file is: the
+                                    # corpus directory, or with a treatment its treatments/<name>/
+    raw_db: Path                    # what acquire writes: one per corpus, shared by its treatments
     processed_db: Path              # filter's output keyed like the raw database (the unigram vocabulary's source)
     training_db: Path               # filter's year-keyed output, which tune and train read
     vocabulary: Path                # the vocabulary this corpus's filter writes
     shared_vocabulary: Path         # the vocabulary its n-grams are filtered against by default (the unigrams')
     tmp_dir: Path                   # the filter's working directory
+    treatment: Optional[str] = None  # the named treatment these paths belong to, if any
+
+    @property
+    def raw_dir(self) -> Path:
+        """The corpus directory itself, which holds the raw database and ``treatments/``."""
+        return self.raw_db.parent
 
     @property
     def tuning(self) -> Path:
@@ -49,10 +87,36 @@ SOURCES = ("ngrams", "davies")
 UNITS = ("sentences", "tokens")
 
 
+def _treated(layout: CorpusLayout, vocabulary_source: CorpusLayout, treatment: Optional[str]) -> CorpusLayout:
+    """``layout`` for a named treatment: everything but the raw database
+    moves under ``treatments/<name>/``. ``vocabulary_source`` is the layout
+    of the corpus whose filter builds the vocabulary (the unigrams, a Davies
+    corpus's tokens); the default vocabulary is its treatment of the same
+    name, so a treatment's n-grams are never filtered against a vocabulary
+    made under other rules without the user saying so (``vocabulary``)."""
+    name = check_treatment(treatment)
+    if name is None:
+        return layout
+    def under(base: CorpusLayout, path: Path) -> Path:
+        return base.raw_dir / TREATMENTS_DIRNAME / name / path.relative_to(base.raw_dir)
+    return CorpusLayout(dir=under(layout, layout.dir), raw_db=layout.raw_db,
+                        processed_db=under(layout, layout.processed_db), training_db=under(layout, layout.training_db),
+                        vocabulary=under(layout, layout.vocabulary),
+                        shared_vocabulary=under(vocabulary_source, vocabulary_source.vocabulary),
+                        tmp_dir=under(layout, layout.tmp_dir), treatment=name)
+
+
 def corpus_layout(db_path_stub: str | Path, ngram_size: Optional[int], repo_release_id: Optional[str],
-                  repo_corpus_id: str, source: str = "ngrams", unit: str = "sentences") -> CorpusLayout:
+                  repo_corpus_id: str, source: str = "ngrams", unit: str = "sentences",
+                  treatment: Optional[str] = None) -> CorpusLayout:
     """Where a corpus keeps its files. Environment variables and ``~`` in
     the stub are expanded; one that is not set raises ``ValueError``.
+
+    ``treatment`` names a version of the filtered corpus: with it, what
+    Filter, Tune, Train and Measure write (and the settings file) is under
+    ``<corpus directory>/treatments/<treatment>/``, the raw database stays
+    where Acquire put it, and the default vocabulary is the same-named
+    treatment of the unigrams (of a Davies corpus's tokens).
 
     A Google Books n-gram corpus (``source="ngrams"``) is
     ``<stub>/<release>/<name>/<N>gram_files/``. A Davies corpus
@@ -69,31 +133,39 @@ def corpus_layout(db_path_stub: str | Path, ngram_size: Optional[int], repo_rele
         if unit not in UNITS:
             raise ValueError(f"corpus unit must be one of {UNITS}, got {unit!r}")
         root = Path(expand_path(str(db_path_stub))) / str(repo_corpus_id).lower()
-        d = root / f"{unit[:-1]}_files"
-        return CorpusLayout(dir=d, raw_db=d / f"{unit}.db", processed_db=d / f"{unit}_processed.db",
-                            training_db=d / f"{unit}_pivoted.db",
-                            vocabulary=d / f"{unit}_processed.db" / "whitelist.txt",
-                            shared_vocabulary=root / "token_files" / "tokens_processed.db" / "whitelist.txt",
-                            tmp_dir=d / "processing_tmp")
+
+        def of(unit: str) -> CorpusLayout:
+            d = root / f"{unit[:-1]}_files"
+            return CorpusLayout(dir=d, raw_db=d / f"{unit}.db", processed_db=d / f"{unit}_processed.db",
+                                training_db=d / f"{unit}_pivoted.db",
+                                vocabulary=d / f"{unit}_processed.db" / "whitelist.txt",
+                                shared_vocabulary=root / "token_files" / "tokens_processed.db" / "whitelist.txt",
+                                tmp_dir=d / "processing_tmp")
+        return _treated(of(unit), of("tokens"), treatment)
     from ngramprep.ngram_filter.pipeline.orchestrator import derive_paths
+
+    def of(n: int) -> CorpusLayout:
+        paths = derive_paths(str(db_path_stub), n, str(repo_release_id), str(repo_corpus_id))
+        unigram = paths if n == 1 else derive_paths(str(db_path_stub), 1, str(repo_release_id), str(repo_corpus_id))
+        raw = Path(paths["src_db"])
+        return CorpusLayout(dir=raw.parent, raw_db=raw, processed_db=Path(paths["dst_db"]),
+                            training_db=Path(paths["pivoted_db"]), vocabulary=Path(paths["whitelist"]),
+                            shared_vocabulary=Path(unigram["whitelist"]), tmp_dir=Path(paths["tmp_dir"]))
     n = int(ngram_size)
-    paths = derive_paths(str(db_path_stub), n, str(repo_release_id), str(repo_corpus_id))
-    unigram = paths if n == 1 else derive_paths(str(db_path_stub), 1, str(repo_release_id), str(repo_corpus_id))
-    raw = Path(paths["src_db"])
-    return CorpusLayout(dir=raw.parent, raw_db=raw, processed_db=Path(paths["dst_db"]),
-                        training_db=Path(paths["pivoted_db"]), vocabulary=Path(paths["whitelist"]),
-                        shared_vocabulary=Path(unigram["whitelist"]), tmp_dir=Path(paths["tmp_dir"]))
+    return _treated(of(n), of(1), treatment)
 
 
 def training_layout(db_path_stub: str | Path, ngram_size: Optional[int], repo_release_id: Optional[str],
-                    repo_corpus_id: str, source: str = "ngrams", unit: str = "sentences") -> CorpusLayout:
+                    repo_corpus_id: str, source: str = "ngrams", unit: str = "sentences",
+                    treatment: Optional[str] = None) -> CorpusLayout:
     """The layout of the corpus a stage trains or measures models on (tune,
     train, measure). A Davies corpus is trained on its sentences; its tokens
     exist to give the vocabulary, and asking for them here is refused."""
     if source == "davies" and unit != "sentences":
         raise ValueError(f"models are trained on a Davies corpus's sentences, and corpus.unit is {unit!r}: "
                          f"use the settings file in the corpus's sentence_files directory (corpus.unit: sentences)")
-    return corpus_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source=source, unit=unit)
+    return corpus_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source=source, unit=unit,
+                         treatment=treatment)
 
 
 @dataclass
@@ -102,7 +174,7 @@ class CorpusInfo:
     release: str
     name: str                       # the corpus's identifier: eng, eng-us, eng-fiction, ...
     ngram_size: int
-    dir: Path                       # <root>/<release>/<name>/<N>gram_files
+    dir: Path                       # <root>/<release>/<name>/<N>gram_files, or its treatments/<treatment>
     settings: Optional[Path]        # its lexichron.yaml, when there is one
     database: bool                  # <N>grams.db exists: acquired
     pivoted: bool                   # <N>grams_pivoted.db exists: filtered and pivoted
@@ -112,14 +184,19 @@ class CorpusInfo:
     unit: str = "sentences"         # a Davies corpus's tokens or its sentences
     vocabulary: bool = True         # the vocabulary its filter uses by default exists (2-5-grams: the
                                     # unigrams'; a Davies corpus's sentences: its tokens'); True where none is needed
+    treatment: Optional[str] = None  # the named treatment this is, or None: the corpus directory's own files
 
     @property
     def label(self) -> str:
         if self.source == "davies":
             from lexichron.davies.formats import FORMATS
             fmt = FORMATS.get(self.name)
-            return f"{fmt.label if fmt else self.name} · Davies · {self.unit}"
-        return f"{self.name} · {self.release} · {self.ngram_size}-grams"
+            return f"{fmt.label if fmt else self.name} · Davies · {self.unit}{self._treated}"
+        return f"{self.name} · {self.release} · {self.ngram_size}-grams{self._treated}"
+
+    @property
+    def _treated(self) -> str:
+        return f" · treatment {self.treatment}" if self.treatment else ""
 
     @property
     def state(self) -> str:
@@ -133,6 +210,8 @@ class CorpusInfo:
             # Filter is offered all the same: the stage refuses to filter against a
             # vocabulary that is not there, and this says beforehand what it will ask for.
             first = "the tokens" if self.source == "davies" else "this corpus's 1-grams"
+            if self.treatment:
+                first += f" under treatment {self.treatment}"
             kind = "token" if self.source == "davies" else "unigram"
             parts.append(f"not filtered (no {kind} vocabulary yet: filter {first} first, or filter these "
                          f"with No vocabulary)")
@@ -150,14 +229,15 @@ def _is_db(p: Path) -> bool:
 
 
 def corpus_info(root: str | Path, release: Optional[str], name: str, ngram_size: Optional[int],
-                source: str = "ngrams", unit: str = "sentences") -> CorpusInfo:
+                source: str = "ngrams", unit: str = "sentences", treatment: Optional[str] = None) -> CorpusInfo:
     """What the directory of one corpus holds (it need not exist yet). A
     Davies corpus has no release or n-gram size (None), and is its tokens
-    or its sentences."""
+    or its sentences. With ``treatment``, what that treatment's directory
+    holds; the raw database is the corpus's, whichever treatment asks."""
     from ngramprep.utilities.paths import expand_path
     root = Path(expand_path(root))
     if source == "davies":
-        layout = corpus_layout(root, None, None, name, source=source, unit=unit)
+        layout = corpus_layout(root, None, None, name, source=source, unit=unit, treatment=treatment)
         d = layout.dir
         settings = d / SETTINGS_FILENAME
         tokens = unit == "tokens"
@@ -169,9 +249,9 @@ def corpus_info(root: str | Path, release: Optional[str], name: str, ngram_size:
                           # the tokens are filtered into a vocabulary, the sentences into the pivoted database
                           pivoted=_is_db(layout.processed_db if tokens else layout.training_db),
                           searches=searches, ensembles=ensembles, source="davies", unit=unit,
-                          vocabulary=tokens or layout.shared_vocabulary.is_file())
+                          vocabulary=tokens or layout.shared_vocabulary.is_file(), treatment=layout.treatment)
     n = int(ngram_size)
-    layout = corpus_layout(root, n, release, name)
+    layout = corpus_layout(root, n, release, name, treatment=treatment)
     db, d = layout.raw_db, layout.dir
     settings = d / SETTINGS_FILENAME
     tuning, models = layout.tuning, layout.models
@@ -182,14 +262,16 @@ def corpus_info(root: str | Path, release: Optional[str], name: str, ngram_size:
                       settings=settings if settings.is_file() else None,
                       database=_is_db(db), pivoted=_is_db(layout.training_db),
                       searches=searches, ensembles=ensembles,
-                      vocabulary=n == 1 or layout.shared_vocabulary.is_file())
+                      vocabulary=n == 1 or layout.shared_vocabulary.is_file(), treatment=layout.treatment)
 
 
 def scan_corpora(root: str | Path) -> List[CorpusInfo]:
     """The corpora under ``root``: every ``<release>/<name>/<N>gram_files``
     directory that holds a database, a settings file, or anything else
-    lexichron writes. Sorted by name, release, size. A directory that
-    names an environment variable which is not set holds none."""
+    lexichron writes, and each named treatment under it
+    (``treatments/<name>/``) as an entry of its own, after the corpus's.
+    Sorted by name, release, size. A directory that names an environment
+    variable which is not set holds none."""
     from ngramprep.utilities.paths import UnsetVariable, expand_path
     try:
         root = Path(expand_path(root))
@@ -217,6 +299,8 @@ def scan_corpora(root: str | Path) -> List[CorpusInfo]:
                 info = corpus_info(root, rel.name, lang.name, n)
                 if info.settings or info.database or info.pivoted or info.searches or info.ensembles:
                     out.append(info)
+                # a treatment's directory is made by saving its settings or running a stage in it
+                out.extend(corpus_info(root, rel.name, lang.name, n, treatment=t) for t in list_treatments(d))
     # Davies corpora: <name>/token_files and <name>/sentence_files, for the names that are known
     from lexichron.davies.formats import FORMATS
     for name in FORMATS:
@@ -228,7 +312,9 @@ def scan_corpora(root: str | Path) -> List[CorpusInfo]:
             if info.dir.is_dir() and (info.settings or info.database or info.pivoted or info.searches
                                       or info.ensembles):
                 out.append(info)
-    out.sort(key=lambda i: (i.source, i.name, i.release, i.ngram_size, i.unit != "tokens"))
+            out.extend(corpus_info(root, None, name, None, source="davies", unit=unit, treatment=t)
+                       for t in list_treatments(info.dir))
+    out.sort(key=lambda i: (i.source, i.name, i.release, i.ngram_size, i.unit != "tokens", i.treatment or ""))
     return out
 
 
@@ -237,6 +323,7 @@ def stage_prerequisites(info: Optional[CorpusInfo]) -> Dict[str, Optional[str]]:
     Acquire creates the corpus, so it always can."""
     if info is None:
         return {"acquire": None, "filter": None, "tune": None, "train": None, "measure": None}
+    here = f" of treatment {info.treatment}" if info.treatment else ""
     if info.source == "davies":
         out = {"acquire": None}
         if info.unit == "tokens":
@@ -248,13 +335,14 @@ def stage_prerequisites(info: Optional[CorpusInfo]) -> Dict[str, Optional[str]]:
         # vocabulary needs one (the stage says so, and how to get it); with No vocabulary
         # set, or a vocabulary file of the user's own, the sentences can be filtered at once.
         out["filter"] = None if info.database else "needs the database sentences.db: run Acquire first"
-        pivot = None if info.pivoted else "needs the pivoted database sentences_pivoted.db: run Filter first"
+        pivot = None if info.pivoted else f"needs the pivoted database sentences_pivoted.db{here}: run Filter first"
         out.update(tune=pivot, train=pivot)
         out["measure"] = None if info.ensembles else "needs a model ensemble under models/: run Train first"
         return out
     out: Dict[str, Optional[str]] = {"acquire": None}
     out["filter"] = None if info.database else f"needs the database {info.ngram_size}grams.db: run Acquire first"
-    pivot = None if info.pivoted else f"needs the pivoted database {info.ngram_size}grams_pivoted.db: run Filter first"
+    pivot = None if info.pivoted else (f"needs the pivoted database {info.ngram_size}grams_pivoted.db{here}: "
+                                       f"run Filter first")
     out["tune"] = pivot
     out["train"] = pivot
     out["measure"] = None if info.ensembles else "needs a model ensemble under models/: run Train first"

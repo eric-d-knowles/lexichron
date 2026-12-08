@@ -22,6 +22,7 @@ the cost of speed.
 - [Command line](#command-line)
   - [The acquire stage](#the-acquire-stage)
   - [The filter stage](#the-filter-stage)
+  - [Several versions of one corpus](#several-versions-of-one-corpus)
 - [Davies corpora](#davies-corpora)
 - [Terminal user interface](#terminal-user-interface)
 - [Hyperparameter search (`tune`)](#hyperparameter-search-tune)
@@ -274,7 +275,9 @@ A settings file holds the stage settings, named exactly as in each stage's
 Python function; `examples/lexichron.yaml` is a commented template. One file
 describes one corpus: a `corpus` section (release, name such as `eng-us`,
 n-gram size, database directory; for a Davies corpus see
-[Davies corpora](#davies-corpora)) and a section per stage.
+[Davies corpora](#davies-corpora); optionally a `treatment`, see
+[Several versions of one corpus](#several-versions-of-one-corpus)) and a
+section per stage.
 
 ```bash
 lexichron acquire lexichron.yaml                       # download and ingest
@@ -418,6 +421,57 @@ records read), *kept* (source records that passed), *year records* (pivoted
 runs: one per n-gram and year), and *in database* (after compaction, fewer,
 since records with the same key merge). Kept and in database depend only on
 the corpus and the rules.
+
+### Several versions of one corpus
+
+Two projects can need the same corpus filtered two ways: another keep list,
+other rules, a different vocabulary size. Acquisition does not depend on
+any of that, so the raw database is made once and shared. What differs
+starts at Filter, and each version of it is a *treatment*: a name, set as
+`corpus.treatment` (the Treatment field on the form), under which Filter,
+Tune, Train and Measure keep everything they write.
+
+```
+eng-us/1gram_files/
+    1grams.db                          acquired once, shared
+    treatments/occfem/
+        1grams_processed.db            this treatment's unigrams and vocabulary
+        lexichron.yaml                 its settings
+eng-us/5gram_files/
+    5grams.db                          acquired once, shared
+    treatments/occfem/
+        5grams_pivoted.db              filtered against the vocabulary above
+        tuning/  models/               its searches and ensembles
+        lexichron.yaml
+```
+
+- **One settings file per treatment**, in the treatment's directory. It is
+  the record of how that version was made, and the file to hand a colleague.
+- **A treatment's n-grams are filtered against its own vocabulary**: the
+  one the 1-gram filter (for a Davies corpus, the token filter) wrote under
+  the same name. Filter those first. If that vocabulary is not there the
+  run stops and says so; it never falls back to the corpus's untreated
+  vocabulary or another treatment's. To use one of those on purpose, give
+  its `whitelist.txt` in `vocabulary`.
+- **Starting one.** In the UI, type a new name in the Treatment field and
+  save: the settings in view become the new treatment's, in its own file,
+  and the file you started from is left as it was. From the command line,
+  copy a settings file, add `treatment: <name>` under `corpus`, and run.
+  The corpus bar lists each treatment as an entry of its own.
+- **Names** are letters, digits, `-` and `_`.
+- **Without a name** nothing changes: the files are in the corpus directory
+  itself, as in the layout under [Output files](#output-files). A corpus
+  can have that untreated version and named ones side by side.
+- **What a treatment cannot vary** is anything fixed at Acquire: which
+  token type was ingested, the multigrams that were combined, a Davies
+  corpus's genres. Those need a database of their own.
+- **Deleting.** `mode: restart` under a treatment deletes that treatment's
+  output only. `acquire.overwrite_db` deletes the database every treatment
+  was filtered from, and the prompt lists them.
+
+Each treatment of the longer n-grams has its own pivoted database, which
+for the English 5-grams is hundreds of gigabytes; unigram treatments are
+small.
 
 ## Davies corpora
 
@@ -876,6 +930,11 @@ directory named `$USER`.
 A Davies corpus is laid out as `{db_path_stub}/{name}/token_files/` and
 `sentence_files/`, with `tokens*` and `sentences*` where an n-gram corpus
 has `{N}grams*` (see [Davies corpora](#davies-corpora)).
+
+With `corpus.treatment` set, everything in that listing except the raw
+database (`{N}grams.db`) is under `treatments/<treatment>/` in the same
+directory, the settings file and `.lexichron/` included (see
+[Several versions of one corpus](#several-versions-of-one-corpus)).
 
 Nothing temporary is left behind: workers spool their files under the
 job's scratch directory, and each is moved into the database (or deleted)

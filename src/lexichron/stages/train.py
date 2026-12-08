@@ -89,6 +89,7 @@ def train_models(
     train_fn: Optional[TrainFn] = None,
     source: str = "ngrams",
     unit: str = "sentences",
+    treatment: Optional[str] = None,
 ) -> str:
     """
     Train the final models: a replicate ensemble of one cell for every year.
@@ -154,8 +155,12 @@ def train_models(
             A Davies corpus has no ngram_size or repo_release_id (pass None).
         unit: For a Davies corpus, ``sentences``: models are trained on its
             running text (its tokens exist to give the vocabulary).
+        treatment: The named version of the filtered corpus to train on (see the
+            filter stage): its pivoted database is read, and the ensemble is
+            written under ``treatments/<treatment>/models/``. None: the
+            corpus directory's own.
     """
-    layout = training_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source, unit)
+    layout = training_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source, unit, treatment)
     db_path = layout.training_db
     if not db_path.is_dir():
         raise FileNotFoundError(f"pivoted database not found: {db_path} (run the filter stage first)")

@@ -92,6 +92,7 @@ def filter_ngrams(
     progress_path: Optional[str] = None,
     source: str = "ngrams",
     unit: str = "sentences",
+    treatment: Optional[str] = None,
 ) -> str:
     """
     Filter a raw n-gram database. Unigrams become a processed database (and
@@ -201,6 +202,15 @@ def filter_ngrams(
             ``tokens`` is treated as the 1-grams are (it yields the
             vocabulary), ``sentences`` as longer n-grams are (filtered
             against that vocabulary and pivoted for training).
+        treatment: Name of a version of the filtered corpus, for keeping more
+            than one (letters, digits, ``-``, ``_``). With it, everything
+            this stage writes goes under
+            ``<corpus directory>/treatments/<treatment>/``; the raw database
+            is the corpus's own and is only read. Longer n-grams (a Davies
+            corpus's sentences) are filtered by default against the
+            vocabulary of the same treatment of the unigrams (tokens), so
+            filter those under this name first, or name another file in
+            ``vocabulary``. None: the corpus directory itself.
 
     Returns:
         Path to the processed database directory
@@ -213,14 +223,15 @@ def filter_ngrams(
     if davies:
         from lexichron.davies.formats import corpus_format
         lang = text_language or corpus_format(repo_corpus_id).text_language
-        layout = corpus_layout(db_path_stub, None, None, repo_corpus_id, source=source, unit=unit)
+        layout = corpus_layout(db_path_stub, None, None, repo_corpus_id, source=source, unit=unit,
+                               treatment=treatment)
         # What the defaults below turn on: one token per record, as in 1-grams, or text.
         ngram_size = 1 if unit == "tokens" else 2
         what = f"the corpus's {unit}"
     else:
         lang = text_language or text_language_for(repo_corpus_id)
         ngram_size = int(ngram_size)
-        layout = corpus_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id)
+        layout = corpus_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, treatment=treatment)
         what = f"{ngram_size}-grams"
     if ascii_only is None:
         ascii_only = lang == "en"
@@ -241,12 +252,19 @@ def filter_ngrams(
         if not unigram.exists():
             first = ("Filter this corpus's tokens first (corpus.unit: tokens; acquire them if that has not been "
                      "done)" if davies else "Run the unigram filter for this corpus first")
+            if layout.treatment:
+                # The default is the same treatment's vocabulary, never another's: n-grams
+                # filtered against a vocabulary made under other rules is the user's to ask for.
+                first += (f", under the same treatment ({layout.treatment}): a treatment's default vocabulary is "
+                          f"its own. To use a vocabulary made elsewhere, give its whitelist.txt in vocabulary")
             raise FileNotFoundError(
                 f"{what[0].upper() + what[1:]} are filtered against a vocabulary, and none was given or found at "
                 f"{unigram}. {first}, set vocabulary, "
                 f"or set no_vocabulary to filter with the rules alone.")
         vocabulary = str(unigram)
         print(f"Vocabulary:   {vocabulary} (this corpus's {'token' if davies else 'unigram'} vocabulary)")
+    if layout.treatment:
+        print(f"Treatment:    {layout.treatment} ({layout.dir})")
     by_tag = bool(lemmatize and lemmatize_by_tag and lang in TAG_LEMMA_LANGUAGES)
     # A source of untagged n-grams has no tags to use: every token gets the
     # lookup's lemma whatever the setting, and the run must say so, since a

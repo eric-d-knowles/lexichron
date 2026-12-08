@@ -90,17 +90,27 @@ def _target(stage: str, kwargs: Dict[str, Any]) -> Optional[tuple[Path, str, str
     if not (lang and stub) or (source == "ngrams" and not (n and release)):
         return None
 
+    # A treatment's files are its own: a restart under one deletes nothing of another's.
+    # Acquire has no treatment (its arguments carry none): the raw database is the corpus's.
+    treatment = kwargs.get("treatment")
+
     def layout():                       # only when something would be deleted: an unset $VAR is the stage's to report
         from lexichron.corpora import corpus_layout
         if source != "ngrams":
             return corpus_layout(str(stub), None, None, str(lang), source=source,
-                                 unit=str(kwargs.get("unit") or "sentences"))
-        return corpus_layout(str(stub), int(n), str(release), str(lang))
+                                 unit=str(kwargs.get("unit") or "sentences"), treatment=treatment)
+        return corpus_layout(str(stub), int(n), str(release), str(lang), treatment=treatment)
     if stage == "acquire":
         if not kwargs.get("overwrite_db"):
             return None
-        return layout().raw_db, (f"the raw {n}-gram database" if source == "ngrams" else "the raw database"), \
-            "acquire.overwrite_db = true"
+        from lexichron.corpora import list_treatments
+        lay = layout()
+        what = f"the raw {n}-gram database" if source == "ngrams" else "the raw database"
+        names = list_treatments(lay.raw_dir)
+        if names:                           # the one deletion that reaches every treatment
+            what += (f", which {len(names)} treatment{'s' if len(names) != 1 else ''} "
+                     f"({', '.join(names)}) {'were' if len(names) != 1 else 'was'} filtered from")
+        return lay.raw_db, what, "acquire.overwrite_db = true"
     if stage == "filter":
         if kwargs.get("mode", "resume") != "restart":
             return None

@@ -72,7 +72,7 @@ GRID_AXES = ("vector_size", "window", "min_count", "epochs", "approach", "weight
 
 # Preferred order within a section (what to get, then how); anything not listed
 # follows in signature order.
-ORDER = ["release", "corpus.name", "ngram_size", "db_path_stub",
+ORDER = ["release", "corpus.name", "ngram_size", "treatment", "db_path_stub",
          "ngram_type", "combined_multigrams", "overwrite_db", "file_range",
          # filter
          "lowercase", "lemmatize", "lemmatize_by_tag", "drop_stopwords", "alpha_only", "ascii_only", "min_len",
@@ -84,16 +84,16 @@ NGRAM_CORPORA = ["eng", "eng-us", "eng-gb", "eng-fiction", "chi-sim", "fre", "ge
 DAVIES_CORPORA = ["coha"]
 
 ORDER_BY_STAGE = {
-    "acquire_davies": ["source", "corpus.name", "unit", "db_path_stub",
+    "acquire_davies": ["source", "corpus.name", "unit", "treatment", "db_path_stub",
                        "source_dir", "ngram_type", "genres", "file_range", "overwrite_db", "workers"],
-    "tune": ["release", "corpus.name", "ngram_size", "db_path_stub",
+    "tune": ["release", "corpus.name", "ngram_size", "treatment", "db_path_stub",
              "years", "sample_years", "year_pairs", "vector_size", "window", "min_count", "epochs", "approach",
              "weight_by", "seeds", "split_half", "unk_mode", "name", "mode", "workers", "workers_per_model"],
-    "train": ["release", "corpus.name", "ngram_size", "db_path_stub",
+    "train": ["release", "corpus.name", "ngram_size", "treatment", "db_path_stub",
               "years", "vector_size", "window", "min_count", "epochs", "approach", "weight_by",
               "corpus_replicates", "seeds_per_corpus", "resampling", "unk_mode", "name", "mode", "workers",
               "workers_per_model"],
-    "measure": ["release", "corpus.name", "ngram_size", "db_path_stub",
+    "measure": ["release", "corpus.name", "ngram_size", "treatment", "db_path_stub",
                 "ensemble", "name", "kind", "words", "words_file", "positive", "negative", "poles_file", "target",
                 "years", "mode", "workers"],
 }
@@ -106,6 +106,7 @@ LABELS: Dict[str, str] = {
     "corpus.name": "Corpus",
     "source": "Kind of corpus",
     "unit": "Records",
+    "treatment": "Treatment",
     "source_dir": "Corpus files",
     "genres": "Genres",
     "max_unit_tokens": "Longest unit",
@@ -197,6 +198,12 @@ HELP: Dict[str, str] = {
     "unit": ("A Davies corpus is read twice. tokens: its single tokens, the counterpart of Google's 1-grams; "
              "filtering them builds the vocabulary. sentences: its running text, filtered against that vocabulary "
              "and trained on. Do the tokens first."),
+    "treatment": ("A name for this version of the filtered corpus, when one corpus is filtered more than one way "
+                  "(two projects, two sets of rules). Empty: the corpus's own directory, as always. With a name, "
+                  "Filter, Tune, Train and Measure work under <corpus>/treatments/<name>/, which has its own "
+                  "settings file; the raw database is shared and acquired once. Filter the 1-grams (a Davies "
+                  "corpus's tokens) under the same name first: a treatment's n-grams are filtered against its "
+                  "own vocabulary. Typing a new name here and saving starts a treatment from the settings in view."),
     "source_dir": ("The corpus's own directory as distributed: the one that holds its wlp/ and text/ folders "
                    "(for COHA, the folder with text_1810s_*.zip under text/). It is only read."),
     "genres": ("Keep only documents of these genres (COHA: fic, mag, news, nf). Empty = all. The choice is fixed "

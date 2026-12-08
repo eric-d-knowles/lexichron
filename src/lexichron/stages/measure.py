@@ -87,6 +87,7 @@ def measure_series(
     progress_path: Optional[str] = None,
     source: str = "ngrams",
     unit: str = "sentences",
+    treatment: Optional[str] = None,
 ) -> str:
     """Measure one scalar for a list of words inside every model of an
     ensemble, year by year, and write the series with its error.
@@ -134,8 +135,12 @@ def measure_series(
             A Davies corpus has no ngram_size or repo_release_id (pass None).
         unit: For a Davies corpus, ``sentences``: the ensemble is of models trained on
             its running text.
+        treatment: The named version of the filtered corpus whose ensemble is
+            measured (see the filter stage): ensembles are looked for under
+            ``treatments/<treatment>/models/``. None: the corpus directory's own.
     """
-    corpus_dir = training_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source, unit).dir
+    corpus_dir = training_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source, unit,
+                                 treatment).dir
     ens_dir = _ensemble_dir(corpus_dir, ensemble)
     manifest = json.loads((ens_dir / "train.json").read_text())
     corpora, seeds = int(manifest.get("corpus_replicates") or 1), int(manifest.get("seeds_per_corpus") or 1)

@@ -93,6 +93,20 @@ in the image; tests create their own.
   the database has no place for them. Adding a corpus (COCA, Movies, NOW)
   means a `CorpusFormat` and whatever its document and metadata layout needs
   in the reader, not a new stage.
+- **A treatment is a named version of the filtered corpus**
+  (`corpus.treatment`, `<corpus directory>/treatments/<name>/`). The raw
+  database is acquired once and shared; everything Filter, Tune, Train and
+  Measure write, and the settings file, move under the treatment.
+  `corpora.corpus_layout(treatment=)` is the only place that knows this
+  (`CorpusLayout.dir` is the treatment's directory, `raw_dir` the
+  corpus's); the stages only pass the name on, and Acquire does not take
+  it. With no name the paths are the ones before treatments existed, and
+  must stay so: existing corpora are never migrated. A treatment's default
+  vocabulary is the same-named treatment of the unigrams (tokens), and a
+  missing one is an error, never a fallback to another's: n-grams filtered
+  against a vocabulary made under other rules has to be asked for
+  (`vocabulary`). Differences fixed at Acquire (token type, combined
+  multigrams, genres) are not treatments; they need their own database.
 - **The corpus identifier is `corpus.name`**, for every source (it was
   `language`; old files and `--set corpus.language=` are migrated on load).
   The UI's tables key a corpus field as `corpus.<key>` first because tune,

@@ -135,6 +135,7 @@ CORPUS_KEY_MAP = {
     "source": "source",
     "unit": "unit",
     "name": "repo_corpus_id",
+    "treatment": "treatment",
     "ngram_size": "ngram_size",
     "db_path_stub": "db_path_stub",
     "archive_path_stub": "archive_path_stub",
@@ -221,6 +222,12 @@ def build_call(
         api_name = CORPUS_KEY_MAP[key]
         if key in _DIRECTORY_KEYS and value is not None:
             value = expand_directory(value, f"corpus.{key}")
+        if key == "treatment":
+            from lexichron.corpora import check_treatment
+            try:
+                value = check_treatment(value)
+            except ValueError as exc:
+                raise ConfigError(f"corpus.treatment: {exc}") from None
         if api_name in params:
             kwargs[api_name] = _coerce(api_name, value, params[api_name].annotation)
 

@@ -1125,8 +1125,10 @@ class LexichronApp(App):
         return DAVIES_ACQUIRE if stage == "acquire" and (source or self._source()) == "davies" else stage
 
     def _corpus_dir(self, config: Dict[str, Any]) -> Optional[Path]:
-        """The directory of the database these settings describe, or None
-        until the corpus directory, release, corpus name and n-gram size are set."""
+        """The directory these settings work in (the corpus's, or with a
+        treatment that treatment's), or None until the corpus directory,
+        release, corpus name and n-gram size are set, or while the
+        treatment's name is not one a directory can have."""
         corpus = config.get("corpus") or {}
         stage = config.get(self.stage) or {}
         stub, release, lang = corpus.get("db_path_stub"), corpus.get("release"), corpus.get("name")
@@ -1138,10 +1140,11 @@ class LexichronApp(App):
             root = Path(expand_directory(stub, "corpus directory")).resolve()   # $USER, ~: as the job will see it
             if davies:
                 return corpus_layout(root, None, None, str(lang), source="davies",
-                                     unit=str(corpus.get("unit") or "sentences")).dir
+                                     unit=str(corpus.get("unit") or "sentences"),
+                                     treatment=corpus.get("treatment")).dir
+            return corpus_layout(root, int(n), str(release), str(lang), treatment=corpus.get("treatment")).dir
         except (ConfigError, ValueError):
             return None
-        return corpus_layout(root, int(n), str(release), str(lang)).dir
 
     def _require_project_path(self) -> Path:
         p = self.project_path
@@ -1726,7 +1729,7 @@ class LexichronApp(App):
             n = kwargs.get("ngram_size")
             layout = training_layout(kwargs["db_path_stub"], int(n) if n else None, kwargs.get("repo_release_id"),
                                      kwargs["repo_corpus_id"], kwargs.get("source") or "ngrams",
-                                     str(kwargs.get("unit") or "sentences"))
+                                     str(kwargs.get("unit") or "sentences"), kwargs.get("treatment"))
             return recorded_bin_size(str(layout.training_db)) or 1
         except Exception:
             return 1
@@ -2012,10 +2015,11 @@ class LexichronApp(App):
                 if not (c.get("db_path_stub") and c.get("name")):
                     return None
                 return corpus_info(str(c["db_path_stub"]), None, str(c["name"]), None, source="davies",
-                                   unit=str(c.get("unit") or "sentences"))
+                                   unit=str(c.get("unit") or "sentences"), treatment=c.get("treatment"))
             if not (c.get("db_path_stub") and c.get("release") and c.get("name") and n):
                 return None
-            return corpus_info(str(c["db_path_stub"]), str(c["release"]), str(c["name"]), int(n))
+            return corpus_info(str(c["db_path_stub"]), str(c["release"]), str(c["name"]), int(n),
+                               treatment=c.get("treatment"))
         except (OSError, ValueError):
             return None
 
@@ -2059,6 +2063,8 @@ class LexichronApp(App):
             where = f"settings {info.settings}" if info.settings else "no settings file yet (Save writes one)"
             state = f"{info.label}: {info.state} · {where}"
             line = f"Corpus: {info.label}  ({info.dir})"
+            if info.treatment:                   # Acquire's database is not this treatment's alone
+                state += " · the raw database is the corpus's, shared by its treatments"
         self.query_one("#corpus-state", Static).update(state)
         self.query_one("#corpus-line", Static).update(line)
         pre = stage_prerequisites(info)
@@ -2122,6 +2128,8 @@ class LexichronApp(App):
             else:
                 cfg = {"corpus": {"db_path_stub": str(info.root), "release": info.release,
                                   "name": info.name, "ngram_size": info.ngram_size}}
+            if info.treatment:
+                cfg["corpus"]["treatment"] = info.treatment
             self.explicit_project = None
         self.reopened = False
         self.config = cfg
