@@ -1,9 +1,18 @@
 """Settings files written by earlier versions keep loading."""
 import textwrap
+import pytest
 
 from lexichron.config import build_call, load_project
 from lexichron.ui.app import LexichronApp
 from ngramprep.ngram_acquire.core import download_and_ingest_to_rocksdb
+
+
+@pytest.fixture(autouse=True)
+def _isolated_state(tmp_path, monkeypatch):
+    """The UI remembers the settings file and corpus directory it last used;
+    keep that out of the real home directory (a test run used to leave
+    ~/.lexichron pointing at its temporary files)."""
+    monkeypatch.setenv("LEXICHRON_STATE_DIR", str(tmp_path / "state"))
 
 
 def _old_file(tmp_path):
