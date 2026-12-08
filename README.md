@@ -369,13 +369,26 @@ The stage runs twice per corpus:
    year then n-gram, which is what training reads. (*Pivot by year* off
    writes an n-gram-keyed database instead.)
 
+The stage does two different things to a token, and the form is laid out
+that way. **Transform** is what happens to every token: lowercasing,
+lemmatizing, and the binning of years. **Exclude** is what is dropped: the
+stopword, letters-only and length rules, the vocabulary a longer n-gram's
+tokens must be in, and last the rule that drops an n-gram with too few real
+tokens left. **Build vocabulary** is the list written from a 1-gram run.
+The form shows what applies to the corpus in view: 1-grams are not filtered
+against a vocabulary and longer n-grams do not build one, so those settings
+are hidden unless the settings file uses them.
+
 **Always keep** (`always_include`, and `always_include_case` for spellings
-whose capitalization must match) names tokens kept whatever the other rules
-say. An entry is matched against the token as it appears in the data,
+whose capitalization must match) heads the Exclude rules because it exempts
+tokens from them: it names tokens kept whatever those rules say, and they
+are transformed like any other. An entry is matched against the token as it appears in the data,
 case-folded unless it is on the case list: `he` keeps *He* and *HE*; `AI` on
 the case list keeps *AI* but not *ai*. A kept token is still lowercased and
-lemmatized, so list every spelling you want kept (`woman` does not keep
-*women*). A unigram run adds the kept words to the vocabulary whatever their
+lemmatized. A plural that the lemmatizer folds into a listed singular needs
+no line of its own (*nurses* becomes *nurse* before anything is checked);
+a spelling that one of the rules would itself drop does (`he` does not
+exempt *him*). A unigram run adds the kept words to the vocabulary whatever their
 frequency, so listing a word there keeps it in the longer n-grams too. Tokens
 made at acquisition (`combined_multigrams`) are kept without being listed and
 are never lemmatized: to fold a plural, say so where the token is made

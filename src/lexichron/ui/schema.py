@@ -17,7 +17,28 @@ from typing import Any, Callable, Dict, List, Optional
 from lexichron.config import CORPUS_KEY_MAP
 
 __all__ = ["Field", "Section", "stage_sections", "SLURM_FIELDS", "parse_args_doc",
-           "LABELS", "HELP", "ADVANCED", "GRID_AXES"]
+           "LABELS", "HELP", "ADVANCED", "GRID_AXES", "GROUPS_BY_STAGE"]
+
+# A stage's form in parts: (key, title, a line saying what the part does, its settings in
+# order). A setting of the stage that no part names goes into the last one. Filter does
+# two different things to a token, changes it and drops it, and writes a vocabulary on
+# the side; shown as one run of switches, which rule exempts from which was not visible.
+GROUPS_BY_STAGE = {
+    "filter": [
+        ("transform", "Transform",
+         "What is done to every token, the ones kept by request included, and to the years.",
+         ["lowercase", "lemmatize", "lemmatize_by_tag", "bin_size"]),
+        ("exclude", "Exclude",
+         "What is dropped. A token on the Always keep list is exempt from the rules under it; the last "
+         "rule is about what is left of an n-gram, not about a token.",
+         ["always_include", "drop_stopwords", "alpha_only", "ascii_only", "min_len", "vocabulary",
+          "no_vocabulary", "min_context_tokens"]),
+        ("vocabulary", "Build vocabulary",
+         "The list of words the longer n-grams are filtered against, written from the result.",
+         ["output_vocabulary", "output_vocabulary_top_n", "output_vocabulary_year_range"]),
+        ("run", "Output and run", "", ["pivot", "mode", "workers"]),
+    ],
+}
 
 # Settings that are not meaningful in a form (set by the CLI / runtime).
 HIDDEN = {"progress_path", "write_batch_size", "open_type",   # open_type: write:packed24 is the only sensible value
@@ -291,8 +312,9 @@ HELP: Dict[str, str] = {
                        "Edit opens a window with a row per token, a search box for a long list, and Import and Export for a "
                        "text file of one token per line. A token is matched by its spelling in the data, "
                        "whatever its capitalization unless the row says Match case (AI keeps AI and not ai). "
-                       "Kept tokens are still lowercased and lemmatized like the rest, so list every spelling you "
-                       "want (woman does not keep women). Tokens the acquire run combined are kept automatically. "
+                       "Kept tokens are still lowercased and lemmatized like the rest, and a plural the lemmatizer "
+                       "folds into a listed singular needs no line of its own; a spelling one of the rules would "
+                       "drop does (woman does not exempt women, nor he him). Tokens the acquire run combined are kept automatically. "
                        "In a unigram run these words also go into the vocabulary whatever their frequency, "
                        "after the top N, so listing a word there keeps it in the longer n-grams too."),
     "output_vocabulary": "Write the vocabulary (whitelist.txt) from the result. Blank: on for unigrams and a Davies corpus's tokens, off for longer n-grams and sentences. The blank field shows which applies to this corpus.",

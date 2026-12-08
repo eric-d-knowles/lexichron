@@ -40,7 +40,9 @@ section for whatever you are touching before changing it.
 
 - The UI form is generated: a stage's keyword arguments become fields. When you
   add a setting, add its label and help to `ui/schema.py` (`LABELS`, `HELP`,
-  `ORDER_BY_STAGE`, and `ADVANCED` or `HIDDEN` as appropriate) and document it
+  `ORDER_BY_STAGE`, and `ADVANCED` or `HIDDEN` as appropriate; a Filter
+  setting also goes in the part of `GROUPS_BY_STAGE` it belongs to:
+  Transform, Exclude, Build vocabulary, or Output and run) and document it
   in the function's `Args:` docstring, which is the fallback help.
 - Everything a stage writes is resumable and written atomically (`.part` then
   rename). Stages never prompt; the CLI/UI ask about deletions through

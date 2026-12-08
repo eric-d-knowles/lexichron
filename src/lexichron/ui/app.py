@@ -75,7 +75,7 @@ from lexichron.resources import MemoryEstimate, memory_estimate
 from lexichron.safeguards import OverwriteRisk, overwrite_risk, overwrite_target
 from lexichron.training.grid import AXIS_BY_NAME, Grid as HyperGrid
 from lexichron.ui.progress_view import bar_state, fmt_count, fmt_duration, meters, notice_text, summarize, tail_lines
-from lexichron.ui.schema import (CHOICES, DAVIES_CORPORA, Field, NGRAM_CORPORA, SLURM_FIELDS, Section,
+from lexichron.ui.schema import (CHOICES, GROUPS_BY_STAGE, DAVIES_CORPORA, Field, NGRAM_CORPORA, SLURM_FIELDS, Section,
                                  stage_sections)
 from lexichron.slurm_settings import (STAGE_KEYS, USER_KEYS, describe_sources, guidance as slurm_guidance,
                                       read_user_defaults,
@@ -1364,6 +1364,8 @@ class LexichronApp(App):
     CSS = """
     #form { height: 1fr; padding: 0 1; scrollbar-size-vertical: 1; }
     .section { text-style: bold; color: $accent; margin-top: 1; }
+    .group-note { color: $text-muted; margin-bottom: 1; }
+    .not-applicable, .show-help .field-help.not-applicable { display: none; }
     .field-help { color: $text-muted; padding-left: 22; margin-bottom: 1; display: none; }
     .show-help .field-help { display: block; }
     .row { height: auto; }
@@ -1667,10 +1669,13 @@ class LexichronApp(App):
                                 yield from self._field_widgets("corpus", f)
                     for name, sec in self.stage_sections.items():
                         with Vertical(id=f"stage-{name}", classes="stage-box"):
-                            yield Static(_yaml_section(name).capitalize(), classes="section")
-                            for f in sec.fields:
-                                if not f.advanced:
-                                    yield from self._field_widgets(name, f)
+                            if name in GROUPS_BY_STAGE:
+                                yield from self._grouped_fields(name, sec)
+                            else:
+                                yield Static(_yaml_section(name).capitalize(), classes="section")
+                                for f in sec.fields:
+                                    if not f.advanced:
+                                        yield from self._field_widgets(name, f)
                             if name == "tune":
                                 yield Static("", id="grid-summary", classes="grid-summary")
                             if name == "train":
@@ -1823,6 +1828,25 @@ class LexichronApp(App):
                     yield DataTable(id="inspect-table")
                     yield Static("", id="inspect-detail")
         yield Footer()
+
+    def _grouped_fields(self, name: str, sec: Section):
+        """A stage's form in the parts schema.GROUPS_BY_STAGE gives it, each
+        a titled box with a line saying what the part does. A setting no
+        part names is shown in the last, so that a new one cannot go
+        missing from the form."""
+        fields = {f.name: f for f in sec.fields if not f.advanced}
+        groups = GROUPS_BY_STAGE[name]
+        named = {n for _, _, _, names in groups for n in names}
+        for k, (key, title, note, names) in enumerate(groups):
+            if k == len(groups) - 1:
+                names = list(names) + [n for n in fields if n not in named]
+            with Vertical(id=f"group-{name}-{key}", classes="stage-box"):
+                yield Static(title, classes="section")
+                if note:
+                    yield Static(note, classes="group-note")
+                for n in names:
+                    if n in fields:
+                        yield from self._field_widgets(name, fields[n])
 
     def _field_widgets(self, section: str, f: Field):
         wid = f"f-{section}-{f.name}"
@@ -2150,6 +2174,20 @@ class LexichronApp(App):
         try:
             self.query_one("#f-filter-min_context_tokens", Input).placeholder = \
                 "(number, optional)" if tokens is None else f"(default: {1 if tokens else 2})"
+        except Exception:
+            pass
+        # The part that does nothing for the corpus in view is not shown: single tokens are
+        # not filtered against a vocabulary (they are what one is built from), and text does
+        # not build one. A settings file that asks for it all the same keeps it in view.
+        flt = self.config.get("filter") or {}
+        against = tokens is not True or bool(flt.get("vocabulary")) or bool(flt.get("no_vocabulary"))
+        builds = tokens is not False or flt.get("output_vocabulary") is True
+        try:
+            for key in ("vocabulary", "no_vocabulary"):
+                self.query_one(f"#row-filter-{key}").set_class(not against, "not-applicable")
+                for helpline in self.query(f"#help-filter-{key}"):
+                    helpline.set_class(not against, "not-applicable")
+            self.query_one("#group-filter-vocabulary").set_class(not builds, "not-applicable")
         except Exception:
             pass
 
