@@ -52,9 +52,14 @@ read.
 
 ## What you need
 
-- A Slurm cluster with Apptainer or Singularity. A workstation works for
-  small corpora, at the cost of speed.
-- Many cores (30 or more recommended).
+- Linux on an Intel or AMD (x86-64) processor, with Apptainer or
+  Singularity. A Slurm cluster is what lexichron is built for.
+- On your own computer: a Linux machine works once Apptainer is installed,
+  and so does Windows through WSL2 with Apptainer installed there. Macs are
+  not supported. Without Slurm you run each stage from the interface's
+  *Run* tab, which is realistic for a small corpus (COHA, or Google's
+  1-grams) and not for the 5-grams.
+- Many cores (30 or more recommended for the large corpora).
 - Memory: acquisition needs about 3 GB plus up to 1 GB per worker; filtering
   about 0.9 GB per worker plus 4 GB. 80 GB or more is comfortable for 5-grams.
 - Disk: several TB for the largest corpora, on fast storage, plus a few GB
