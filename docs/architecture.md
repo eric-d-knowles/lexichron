@@ -117,7 +117,7 @@ per worker, and a job's memory also fills with page cache from the spool
 files, which is given back under pressure. A run that is interrupted resumes
 from the units it had finished (`mode: resume`); `mode: restart` starts over,
 after deleting the destination database, and both the UI and the command
-line ask before it does (see [Command line](#command-line)).
+line ask before it does (see the README's [Command line and Python](../README.md#command-line-and-python)).
 A resume finishes only the units not yet done, so it must be given what the
 run that started the destination was given: the destination records the
 vocabulary (by its content, not its path), how lemmas are made, the keep
@@ -183,3 +183,17 @@ its CPU time. The image rebuilds gensim's `corpus_file` reader free
 of the GIL (`scripts/patch_gensim.py`): the stock build re-takes the GIL
 once per line, which on five-token n-gram lines caps a model at three or
 four cores however many threads it has.
+
+## Davies corpora
+
+**Checks.** Acquisition is the n-gram acquisition's own machinery: one
+sorted file per archive ingested with its marker, a mandatory compaction,
+and a count check of the finished database against what the archives
+contributed. A file that is not laid out as expected fails its archive by
+name; a row of the tagged edition that is not word, lemma, tag is counted
+and fails the run unless `allow_unparsed_lines` is set.
+
+On the 2015 files with 24 CPUs, each acquisition takes about 80 seconds
+(116,614 documents, 472.6 million tokens read; 2,629,014 distinct tokens and
+22,473,811 distinct units), filtering the tokens half a minute and filtering
+the sentences two minutes.

@@ -13,7 +13,7 @@ corpus:
   ngram_size: 1                # 1-5
   # treatment: occfem          # optional: a name for this version of the filtered corpus; filter, tune, train
   #                            # and measure then work under <N>gram_files/treatments/<name>/ (README:
-  #                            # "Several versions of one corpus"). The raw database is shared.
+  #                            # "Treatments"). The raw database is shared.
   db_path_stub: /scratch/USERNAME/NLP_corpora/Google_Books/
   # archive_path_stub: /scratch/USERNAME/NLP_corpora/archives/   # optional .tar.zst archive after ingest
 

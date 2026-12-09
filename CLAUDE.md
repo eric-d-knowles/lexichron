@@ -4,8 +4,14 @@ lexichron turns Google Books n-gram data (and Davies corpora) into per-year
 word2vec models for research on semantic change. It is a Python package with a
 command line (`lexichron <stage> project.yaml`), a Textual terminal UI
 (`lexichron ui`), and a container image; researchers run it on HPC clusters
-under Slurm. The README is the user manual and is kept current; read the
-section for whatever you are touching before changing it.
+under Slurm. The README is the end user's manual: what to do, in plain terms, with no
+implementation detail or history. The detail lives in `docs/`
+(`reference.md` the full account of each stage, the UI and the files;
+`methods.md` what is computed and why; `architecture.md` how it works
+inside; `projects.md`, `upgrading.md`, `development.md`). All are kept
+current; read the section for whatever you are touching before changing
+it, and put new detail in `docs/`, with a line in the README only if a
+user must act on it.
 
 ## Layout
 
@@ -225,8 +231,8 @@ in the image; tests create their own.
   if two real tokens remain).
 - The image rebuilds gensim's `corpus_file` reader without the GIL
   (`scripts/patch_gensim.py`); without it a model is capped at a few cores.
-  A development environment needs the same step (README, development
-  installation, step 4), and `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`
+  A development environment needs the same step (`docs/development.md`,
+  step 4), and `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`
   when a stage runs outside a batch script or the image.
 
 ## Running on NYU Torch (Eric's setup)
