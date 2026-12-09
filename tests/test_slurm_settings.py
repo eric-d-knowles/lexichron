@@ -89,4 +89,7 @@ def test_a_davies_corpus_has_its_own_smaller_defaults(state):
     assert "20 archives, so CPUs past 20 sit idle" in guidance("acquire", "davies", "tokens", archives=20)
     assert "raise the time, not the CPUs" in guidance("acquire", "davies", "sentences")
     assert guidance("filter", "davies", "tokens") != guidance("filter", "davies", "sentences")
-    assert guidance("acquire").startswith("Sizing: acquisition gains little past 40")
+    # no ceiling is claimed for acquisition: it goes on gaining from workers past the default
+    said = guidance("acquire")
+    assert said.startswith("Sizing: more workers finish sooner") and "little" not in said and "hours" not in said
+    assert "0.9G a worker" in guidance("filter") and "hours" not in guidance("filter")     # nor for the filter

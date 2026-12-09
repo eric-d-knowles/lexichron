@@ -537,7 +537,7 @@ SLURM_FIELDS = Section("slurm", [
     Field("partition", "text", "", False, help="Partition (leave empty for the cluster's default). Kept with the "
           "account as your default.", label="Partition"),
     Field("cpus", "int", 40, True, help="CPUs for the job (also the worker count unless set). Each stage has its "
-          "own default: 40 for acquire and filter (acquisition gains little beyond that), 64 for tune and train "
+          "own default: 40 for acquire and filter (more finish sooner, with memory to match), 64 for tune and train "
           "(a 64-core slice starts within minutes). A Davies corpus is far smaller and has its own: 20 for acquire "
           "(one worker an archive; COHA has 20), 10 or 20 for filter, 32 for tune and train. Saved for the stage shown.", label="CPUs"),
     Field("mem", "text", "28G", True, help="Memory, e.g. 28G. Acquisition needs about 0.6G per worker plus 3G; filtering "

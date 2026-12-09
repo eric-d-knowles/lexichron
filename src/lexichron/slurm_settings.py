@@ -2,9 +2,10 @@
 
 Three layers, each kept where its owner would look for it:
 
-1. lexichron's defaults per stage (``STAGE_DEFAULTS``): acquisition stops
-   gaining around 40 workers; a tuning search or a replicate ensemble wants
-   a 64-core slice of a node for a day or two, split over a job array. A
+1. lexichron's defaults per stage (``STAGE_DEFAULTS``): 40 workers for
+   acquisition and filtering, which is a starting point and not a ceiling
+   (more workers finish sooner); a tuning search or a replicate ensemble
+   wants a 64-core slice of a node for a day or two, split over a job array. A
    Davies corpus is a few gigabytes, not terabytes, and has its own
    (``DAVIES_DEFAULTS``, by stage and unit).
 2. the user's defaults (``~/.lexichron/slurm.yaml``, or under
@@ -91,9 +92,10 @@ def guidance(stage: str, source: str = "ngrams", unit: Optional[str] = None,
     when it is known."""
     if source != "davies":
         return {
-            "acquire": "Sizing: acquisition gains little past 40 workers. 5-grams take hours; 1-grams minutes.",
-            "filter": "Sizing: the 5-gram filter (it pivots) runs for hours and needs about 0.9G a worker; "
-                      "the 1-gram filter is much lighter.",
+            "acquire": "Sizing: more workers finish sooner; each needs about 0.6G of memory. 5-grams are by "
+                       "far the largest download, 1-grams the smallest.",
+            "filter": "Sizing: the 5-gram filter (it pivots) needs about 0.9G a worker; the 1-gram filter is "
+                      "much lighter. More workers finish sooner.",
             "tune": "Sizing: a search trains (cells x sampled years x models per year); split it over a job "
                     "array with Jobs so each task takes some of the years.",
             "train": "Sizing: an ensemble trains (corpus replicates x seeds) models for every year; Jobs splits "
