@@ -15,7 +15,7 @@ from .units import is_bookkeeping
 __all__ = ["map_unit", "UnitResult", "set_inherited_mapper"]
 
 # The parent sets this before forking the pool, so workers inherit the mapper
-# (which may carry a large whitelist) instead of unpickling it per unit.
+# (which may carry a large vocabulary) instead of unpickling it per unit.
 _INHERITED_MAPPER = None
 
 

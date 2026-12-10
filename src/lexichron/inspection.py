@@ -6,7 +6,7 @@ opened read-only with the scan profile, which costs the same whatever
 their size, so a login node is fine. A key layout is sniffed from the first
 records unless one is given:
 
-- ``pivoted``: 4-byte big-endian year then the n-gram (what the filter stage
+- ``pivoted``: 4-byte big-endian year then the n-gram (what the Prepare stage
   writes for 2-5-grams); values are (year, count, volumes).
 - ``ngram``: the n-gram, tagged or not; values are packed year series.
 - ``davies``: 4-byte genre, 8-byte year, text (Davies corpora).
@@ -370,9 +370,9 @@ def candidates(corpus_dir: Optional[str]) -> List[Tuple[str, str]]:
     for entry in sorted(d.iterdir()):
         if entry.is_dir() and entry.suffix == ".db" and (entry / "CURRENT").exists():
             out.append((entry.name, str(entry)))
-            wl = entry / "whitelist.txt"
+            wl = entry / "vocabulary.txt"
             if wl.is_file():
-                out.append((f"{entry.name}/whitelist.txt", str(wl)))
+                out.append((f"{entry.name}/vocabulary.txt", str(wl)))
     return out
 
 

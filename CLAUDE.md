@@ -17,7 +17,7 @@ user must act on it.
 
 - `src/lexichron/` — the application: `cli.py` (stage registry `STAGES`,
   `inspect`), `config.py` (project YAML → stage call), `stages/` (one plain-
-  value entry point per stage: `filter`, `tune`, `train`, `measure`; `acquire`
+  value entry point per stage: `prepare`, `tune`, `train`, `measure`; `acquire`
   lives in `ngramprep`), `training/` (the shared word2vec core: `corpus` writer,
   `trainer`, `grid`, `scheduler`, `scores`, `ensemble`, `axis`, `stability`,
   `benchmarks`, `measures` which are the within-model scalars the measure
@@ -27,16 +27,16 @@ user must act on it.
   directory and their state, for the UI's corpus bar), `slurm_settings.py`
   (where a job's Slurm settings come from), `safeguards.py`, `resources.py`,
   `provenance.py`, `inspection.py`.
-- `src/ngramprep/` — acquisition, filtering and pivoting of n-gram databases
-  (RocksDB through `rocks-shim`), with Cython kernels.
+- `src/ngramprep/` — acquisition (`ngram_acquire`) and preparation
+  (`ngram_prepare`: the kernel, the combine and keep lists in
+  `sequences.py`, the frequency rule in `vocabulary.py`, the run in
+  `pipeline.py`) of n-gram databases (RocksDB through `rocks-shim`), with
+  Cython kernels; `rangemap` is the engine a Prepare run goes through.
 - `src/lexichron/davies/` — reading Davies corpora (COHA) for the acquire
   stage: `formats.py` (file layout per corpus, CLAWS-to-coarse tag map),
   `reader.py` (documents, and the units of text they are cut into),
   `worker.py` (one archive -> one SST file). `stages/acquire_davies.py` is
   the entry point; `cli.STAGES_BY_SOURCE` picks it for `corpus.source: davies`.
-- `src/train/`, `src/analyze/`, `src/daviesprep/` — the older notebook-era
-  code; the stages above supersede the training parts and, for COHA, the
-  Davies parts. Do not build new features on them.
 - `tests/` — pytest; `fake_rocks.py` stands in for RocksDB and `test_tune_stage.py`
   has a deterministic `fake_train` so stages run without gensim.
 - `container/`, `install.sh`, `.github/workflows/container.yml` — the image,
@@ -46,15 +46,18 @@ user must act on it.
 
 - The UI form is generated: a stage's keyword arguments become fields. When you
   add a setting, add its label and help to `ui/schema.py` (`LABELS`, `HELP`,
-  `ORDER_BY_STAGE`, and `ADVANCED` or `HIDDEN` as appropriate; a Filter
+  `ORDER_BY_STAGE`, and `ADVANCED` or `HIDDEN` as appropriate; a Prepare
   setting also goes in the part of `GROUPS_BY_STAGE` it belongs to:
-  Transform, Exclude, Build vocabulary, or Output and run) and document it
+  Transform, Keep as written, Exclude, or Output and run) and document it
   in the function's `Args:` docstring, which is the fallback help.
 - Everything a stage writes is resumable and written atomically (`.part` then
   rename). Stages never prompt; the CLI/UI ask about deletions through
   `safeguards.overwrite_risk` before calling them.
 - Keep stage functions callable from Python with plain values (strings,
   numbers, lists): the same function serves CLI, UI and notebooks.
+- No backwards compatibility is kept: a setting or procedure that is
+  replaced is removed outright, with no alias and no migration of old
+  settings files or databases. Eric reruns the pipeline instead.
 - Prose style in code, docs and commits: plain sentences, say why, no
   marketing. Commit messages describe the change and the reason.
 
@@ -77,6 +80,11 @@ in the image; tests create their own.
 
 1. Bump the version in `pyproject.toml`, `src/lexichron/__init__.py`,
    `CITATION.cff` (and `date-released`), and the version strings in the README.
+   The second number is bumped when work made by the previous release is no
+   longer read (a settings key removed, a database written differently), and
+   `docs/upgrading.md` gets an entry; the third number otherwise. The update
+   (`lexichron.update.needs_rerun`, `host_update.sh`) warns on exactly that
+   difference, so the numbering is a promise to users.
 2. Commit to `main`, tag `vX.Y.Z`, push the tag.
 3. CI builds the image, runs the tests inside it, and publishes
    `ghcr.io/eric-d-knowles/lexichron:X.Y.Z` and `:latest`, then creates the
@@ -92,9 +100,9 @@ in the image; tests create their own.
   hands it the same SST-plus-marker units, so resume, compaction and the
   count check are shared. A corpus is acquired twice, as Google's files come
   twice: `corpus.unit: tokens` is the 1-grams' counterpart and gives the
-  vocabulary through the unigram filter unchanged; `corpus.unit: sentences`
+  vocabulary by being prepared as the 1-grams are; `corpus.unit: sentences`
   is the 5-grams' counterpart. A record is a unit of text under its year in
-  the n-gram record shape, so filter, tune, train and measure only needed to
+  the n-gram record shape, so prepare, tune, train and measure only needed to
   be told the layout (`corpora.corpus_layout(source=, unit=)`), which is the
   one place a stage knows what kind of corpus it has; keep it that way.
   `ngram_type` chooses the edition (tagged reads `wlp/` and writes
@@ -103,25 +111,24 @@ in the image; tests create their own.
   the database has no place for them. Adding a corpus (COCA, Movies, NOW)
   means a `CorpusFormat` and whatever its document and metadata layout needs
   in the reader, not a new stage.
-- **A treatment is a named version of the filtered corpus**
+- **A treatment is a named version of the prepared corpus**
   (`corpus.treatment`, `<corpus directory>/treatments/<name>/`). The raw
-  database is acquired once and shared; everything Filter, Tune, Train and
+  database is acquired once and shared; everything Prepare, Tune, Train and
   Measure write, and the settings file, move under the treatment.
   `corpora.corpus_layout(treatment=)` is the only place that knows this
   (`CorpusLayout.dir` is the treatment's directory, `raw_dir` the
   corpus's); the stages only pass the name on, and Acquire does not take
-  it. With no name the paths are the ones before treatments existed, and
-  must stay so: existing corpora are never migrated. A treatment's default
-  vocabulary is the same-named treatment of the unigrams (tokens), and a
-  missing one is an error, never a fallback to another's: n-grams filtered
-  against a vocabulary made under other rules has to be asked for
-  (`vocabulary`). Differences fixed at Acquire (token type, combined
-  multigrams, genres) are not treatments; they need their own database.
+  it. With no name the paths are the corpus directory's own. A treatment's
+  default vocabulary is the same-named treatment of the unigrams (tokens),
+  and a missing one is an error, never a fallback to another's: n-grams
+  held to a vocabulary made under other rules has to be asked for
+  (`vocabulary`). Differences fixed at Acquire (token type, genres) are
+  not treatments; they need their own database.
   Acquire's settings are the corpus's, in the `lexichron.yaml` beside the
   raw database: a treatment's file has no `acquire` section, `build_call`
   refuses Acquire when `corpus.treatment` is set, and in the UI pressing
   Acquire on a treatment opens the corpus's own entry (listed as its *raw
-  corpus* when its directory holds nothing filtered) and another stage goes
+  corpus* when its directory holds nothing prepared) and another stage goes
   back. The form's corpus fields are hidden (`#corpus-fields`), so the
   only way to name a treatment in the UI is the corpus bar's treatment
   dropdown (New treatment…).
@@ -132,7 +139,7 @@ in the image; tests create their own.
   open the treatment dialog (`_needs_treatment`, `_ask_treatment`), and
   Run, Write and Submit ask too. This is the UI's rule only. The command
   line and Python still take a settings file with no treatment, and a
-  corpus filtered that way is shown as *(unnamed)* and works as before;
+  corpus prepared that way is shown as *(unnamed)* and works the same;
   do not move the rule into `build_call` or the stages.
 - **A list lives in the settings file; a file is how one gets in or out.**
   The UI's list editors (`ListEditor` in `ui/app.py`, the base of
@@ -141,17 +148,14 @@ in the image; tests create their own.
   skipped (`ngramprep/utilities/lists.py`). The editors hold the list as a
   model and make rows only for what the search matches (`EDITOR_ROWS`), so
   hundreds of entries stay usable; read rows back with `_sync` before
-  touching `items`. `always_include_file` (Filter) and
-  `combined_multigrams_file` (Acquire) read a file at run time instead, for
-  the command line and notebooks; they are Advanced on the form, not
+  touching `items`. `keep_file` and `combine_file` (both Prepare) read a
+  file at run time instead, for the command line and notebooks; they are Advanced on the form, not
   hidden, because a save drops settings the form has no field for. The
   stage reads such a file, and so does the command line before calling it
   (`merge_list_files`), because the provenance record must hold the
-  entries and not only the path: the filter learns which tokens an acquire
-  run combined from that record. Do not make the UI write these paths: a
+  entries and not only the path. Do not make the UI write these paths: a
   treatment's settings file is its full record.
-- **The corpus identifier is `corpus.name`**, for every source (it was
-  `language`; old files and `--set corpus.language=` are migrated on load).
+- **The corpus identifier is `corpus.name`**, for every source.
   The UI's tables key a corpus field as `corpus.<key>` first because tune,
   train and measure have their own `name`.
 - **Tuning vs training are separate stages.** `tune` runs a grid on a few
@@ -179,8 +183,8 @@ in the image; tests create their own.
   `measure`.
 - **Acquired counts are summed, and the sum is checked.** Every data record
   goes into a raw database as a *merge* (packed24 sums per year), never a
-  put: combined multigrams make the same key arrive from several lines and
-  several files. Summing is not idempotent, so a file's records and its
+  put: a Davies corpus's units of text arrive under the same key from
+  several documents and several files. Summing is not idempotent, so a file's records and its
   `__processed__/` marker must become durable together: workers hand over
   one sorted SST file per shard and the parent ingests it with a one-key
   marker SST (a put) in a single call. Each marker carries the totals of
@@ -190,24 +194,60 @@ in the image; tests create their own.
   (the operator assumes it and checks nothing) and count lines they cannot
   read in full. Do not weaken any of this for speed; `spool_format="chunk"`
   is the old replay path, kept as the reference the SST path is tested
-  against. The filter stage (`rangemap`) follows the same rules: every unit
+  against. The Prepare stage (`rangemap`) follows the same rules: every unit
   is an SST file ingested with its marker, compaction is mandatory, a
   source that was never compacted is refused, and each unit's marker holds
   the totals of what it read, of what it emitted and of what it dropped,
   each counted on its own. The destination must hold the emitted totals,
   the read totals must add up to the source's verified total (a key range
   skipped or repeated by the partition), and read must equal emitted plus
-  dropped (a count lost inside the mapper).
+  dropped (a count lost inside the mapper). A 1-gram run then applies the
+  frequency rule to the database itself, and what is left must equal what
+  was emitted less what the rule removed (below).
+- **Prepare is transform, then exclude, with one list of exemptions.** The
+  stage that was called Filter changes tokens (combine listed word
+  sequences, lowercase, lemmatize; years are binned) and drops them
+  (stopwords, letters only, length, and frequency). `keep` is the one list
+  that exempts a token from all of it, and an entry is the token as it
+  should appear in the database: the spelling in the data that equals an
+  entry is written as it is; with lowercasing on, a lowercase entry also
+  takes any capitalization (written lowercased, never lemmatized); and a
+  token the transforms turn into an entry passes the rules. So `boys`
+  keeps the plural apart, `Boys` keeps that spelling alone, and `boy`
+  only guarantees boy its place. There is no second list and no
+  match-case switch: an entry with a capital is exact. `combine` is a
+  transform of the treatment, not of the raw corpus (Acquire no longer
+  combines anything): the kernel does it first, a lowercase sequence folds
+  case when lowercasing is on, and the token is kept as made, never
+  lemmatized or excluded. The kernel is `ngram_prepare/kernel_cy.pyx`;
+  `sequences.py` builds its tables.
+- **The vocabulary is a database, and frequency is one more rule.** A
+  1-gram run (a Davies corpus's tokens) ends by ranking its own output and
+  deleting every token outside the top `vocabulary_size` that `keep` does
+  not name (`ngram_prepare/vocabulary.py`). `<n>grams_processed.db` is then
+  the vocabulary; `vocabulary.txt` inside it is an export for people and
+  for tune's probe words, never an input. The rule's record
+  (`__rangemap__/vocabulary`: `removing`, then `done`, with the totals of
+  what it removed) is written before the first deletion, so an interrupted
+  rule finishes on the next run with the same totals, and a database whose
+  record is not `done` is refused as a vocabulary. The count check has a
+  fourth part: the database must hold what was emitted less what the rule
+  removed. Longer n-grams read the vocabulary from that database
+  (`CorpusLayout.vocabulary_db`), and with it how its tokens were made:
+  the keep list is taken from the vocabulary's recorded inputs (a
+  different one given on the n-grams is an error), and a difference in
+  lowercasing, lemmatizing or how lemmas are made is refused, since tokens
+  the two treat differently would be dropped without a word. `vocabulary`
+  may instead name a word list in a file, which is taken as it is. Changing
+  the size means preparing the 1-grams again, and then the n-grams: the
+  recorded inputs differ and a resume is refused.
 - **Lemmas use the tag only where spaCy's tables vouch for it.** The lookup
-  table has one lemma per spelling; `ngram_filter/lemmatizer.py` lets a
+  table has one lemma per spelling; `ngram_prepare/lemmatizer.py` lets a
   token's Google tag override it only when an irregular form is listed for
   that part of speech, or the lookup's lemma is not a base form that part
   of speech has (English; nouns, verbs, adjectives, adverbs). spaCy's rule
   lemmatizer is never run: with a coarse tag alone it strips suffixes from
-  words it should leave (business -> busines). A vocabulary and the n-grams
-  filtered against it must be lemmatized the same way; each filter run
-  records how (`inputs.lemmas`) and the stage refuses a mismatch. Tokens an
-  acquire run combined are never lemmatized: the user made them.
+  words it should leave (business -> busines).
 - **Scores are files.** A tuning search keeps one JSON file per scored
   cell-year (`scores/`) and per year pair (`pairs/`); `results.tsv`,
   `pairs.tsv`, `summary.*` are exports. Readers derive from the files.
@@ -227,6 +267,16 @@ in the image; tests create their own.
   usable (`/dev/nvidiactl` and a device in `nvidia-smi -L`: a CPU job on a
   GPU node has the driver but no device) and set `JAX_PLATFORMS=cpu` elsewhere; `LEXICHRON_NV`
   overrides.
+- **The update runs on the host, and the UI only asks for it.** An image
+  cannot replace itself, and the host bridge stays Slurm-only: the UI ends
+  with exit status 75 (`update.UPDATE_EXIT`) and the launcher that started
+  it runs `container/host_update.sh`, then itself again. The UI checks for
+  a release (one GET a day, cached in `~/.lexichron/`) only when
+  `LEXICHRON_CAN_UPDATE=1` says such a launcher is there. A project is
+  moved only when named (`--project`, or its own UI launcher), never as a
+  side effect of another's update. Kernel names hold no version
+  (`<project>-lexichron`), so an update swaps the image under the name
+  notebooks hold; `new-project` removes the project's other kernels.
 - **`<UNK>` default is `strip`** in training (drop the token, keep the n-gram
   if two real tokens remain).
 - The image rebuilds gensim's `corpus_file` reader without the GIL

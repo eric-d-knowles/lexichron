@@ -86,7 +86,7 @@ def test_pivoted_database_keys_are_typed_with_the_year(rocks, tmp_path):
 
 
 def test_vocabulary_file_by_rank_token_and_prefix(tmp_path):
-    wl = tmp_path / "whitelist.txt"
+    wl = tmp_path / "vocabulary.txt"
     wl.write_text("the\nof\napple\napricot\nzebra\n")
     info = inspection.describe(str(wl))
     assert info["kind"] == "text" and info["lines"] == 5
@@ -96,10 +96,10 @@ def test_vocabulary_file_by_rank_token_and_prefix(tmp_path):
 
 
 def test_a_vocabulary_line_is_shown_without_its_tab(tmp_path):
-    """whitelist.txt is token<TAB>count. A tab in a table cell is measured
+    """vocabulary.txt is token<TAB>count. A tab in a table cell is measured
     as one character and drawn as several, so the count was cut off
     (hairdresser 609257 showed as hairdresser 6)."""
-    wl = tmp_path / "whitelist.txt"
+    wl = tmp_path / "vocabulary.txt"
     wl.write_text("he\t3707225297\nnotched\t621671\nhairdresser\t609257\n")
     kind, rows = inspection.rows(str(wl), "head", n=5)
     assert rows == [("1", "he  3,707,225,297"), ("2", "notched  621,671"), ("3", "hairdresser  609,257")]
@@ -118,11 +118,11 @@ def test_missing_and_unopenable_paths_are_reported(rocks, tmp_path):
 def test_candidates_list_the_corpus_directory(rocks, tmp_path):
     _ngram_db(tmp_path / "1grams_processed.db")
     (tmp_path / "1grams_processed.db" / "CURRENT").write_text("MANIFEST-000001\n")
-    (tmp_path / "1grams_processed.db" / "whitelist.txt").write_text("the\n")
+    (tmp_path / "1grams_processed.db" / "vocabulary.txt").write_text("the\n")
     (tmp_path / "scratch.db").mkdir()                                  # no CURRENT: not a database
     assert inspection.candidates(str(tmp_path)) == [
         ("1grams_processed.db", str(tmp_path / "1grams_processed.db")),
-        ("1grams_processed.db/whitelist.txt", str(tmp_path / "1grams_processed.db" / "whitelist.txt"))]
+        ("1grams_processed.db/vocabulary.txt", str(tmp_path / "1grams_processed.db" / "vocabulary.txt"))]
     assert inspection.candidates(None) == [] and inspection.candidates(str(tmp_path / "missing")) == []
 
 

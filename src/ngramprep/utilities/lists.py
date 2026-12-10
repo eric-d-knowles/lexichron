@@ -1,5 +1,5 @@
-"""Long lists kept in files: the tokens a filter always keeps, the word
-sequences an acquire run combines. A settings file names the list's file
+"""Long lists kept in files: the tokens the Prepare stage keeps as written,
+the word sequences it combines. A settings file names the list's file
 beside the list itself, and the entries of both are used.
 
 The format is one entry per line, written as it would be in the settings
@@ -16,8 +16,7 @@ from .paths import expand_path
 __all__ = ["LIST_FILES", "read_list_file", "with_list_file", "merge_list_files"]
 
 # setting that names a file -> the list its entries are added to
-LIST_FILES = {"always_include_file": "always_include",
-              "combined_multigrams_file": "combined_multigrams"}
+LIST_FILES = {"keep_file": "keep", "combine_file": "combine"}
 
 
 def read_list_file(path: str | Path, setting: str = "list file") -> List[str]:

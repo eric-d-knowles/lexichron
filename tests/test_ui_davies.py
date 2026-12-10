@@ -38,7 +38,7 @@ async def _settle(app, pilot):
 
 def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
     """Tokens and sentences are two entries. The tokens offer Acquire and
-    Filter; the sentences need the tokens' vocabulary before Filter, and the
+    Prepare; the sentences need the tokens' vocabulary before Prepare, and the
     pivoted database before Tune and Train."""
     root = tmp_path / "corpora"
     tokens, sentences = root / "coha" / "token_files", root / "coha" / "sentence_files"
@@ -47,7 +47,7 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
     (sentences / "lexichron.yaml").write_text(
         f"corpus:\n  source: davies\n  name: coha\n  db_path_stub: {root}\n"
         f"acquire:\n  source_dir: /data/COHA\n  ngram_type: untagged\n  genres: [fic, mag]\n"
-        f"filter:\n  min_len: 4\n")
+        f"prepare:\n  min_len: 4\n")
     _db(root / "20200217" / "eng" / "5gram_files" / "5grams.db")
 
     async def scenario():
@@ -66,44 +66,44 @@ def test_a_davies_corpus_is_listed_and_its_stages_follow_what_exists(tmp_path):
             assert app.query_one("#f-acquire_davies-source_dir", Input).value == "/data/COHA"
             assert app.query_one("#f-acquire_davies-ngram_type", Select).value == "untagged"
             assert app.query_one("#f-acquire_davies-genres", Input).value == "fic, mag"
-            assert app.query_one("#f-filter-min_len", Input).value == "4"
+            assert app.query_one("#f-prepare-min_len", Input).value == "4"
             assert "your licensed" in str(app.query_one("#stage-desc", Static).content) or \
                 "under licence" in str(app.query_one("#stage-desc", Static).content)
             # the resolved call is the Davies reader's
             call = str(app.query_one("#call").content)
             assert "acquire_davies(" in call and "source_dir='/data/COHA'" in call and "ngram_size" not in call
-            # sentences are acquired but there is no vocabulary yet. Filter is offered all the same, as
-            # for n-grams: with No vocabulary the rules alone do the filtering; the state line says which
+            # sentences are acquired but there is no vocabulary yet. Prepare is offered all the same, as
+            # for n-grams: with No vocabulary the rules alone decide; the state line says which
             assert "COHA · Davies · sentences" in str(app.query_one("#corpus-line", Static).content)
-            assert notice(app) == "Filter asks for a treatment's name"       # the raw corpus: see test_corpus_picker
-            assert not app.query_one("#stage-btn-filter", Button).disabled
+            assert notice(app) == "Prepare asks for a treatment's name"       # the raw corpus: see test_corpus_picker
+            assert not app.query_one("#stage-btn-prepare", Button).disabled
             assert app.query_one("#stage-btn-tune", Button).disabled
-            # filtering against a vocabulary that is not there is refused by the stage, which says what to do
-            app._show_stage("filter")
+            # holding the text to a vocabulary that is not there is refused by the stage, which says what to do
+            app._show_stage("prepare")
             await pilot.pause()
-            app.query_one("#f-filter-no_vocabulary").value = True
+            app.query_one("#f-prepare-no_vocabulary").value = True
             await pilot.pause()
             assert "no_vocabulary=True" in str(app.query_one("#call").content)
-            app.query_one("#f-filter-no_vocabulary").value = False
+            app.query_one("#f-prepare-no_vocabulary").value = False
             await pilot.pause()
-            # the tokens: Filter is live, the model stages point to the sentences
+            # the tokens: Prepare is live, the model stages point to the sentences
             pick(app, tokens)
             await _settle(app, pilot)
             assert app.config["corpus"] == {"source": "davies", "name": "coha", "unit": "tokens",
                                             "db_path_stub": str(root)}
             assert app.project_path == tokens / "lexichron.yaml"
-            assert not app.query_one("#stage-btn-filter", Button).disabled
+            assert not app.query_one("#stage-btn-prepare", Button).disabled
             tune = app.query_one("#stage-btn-tune", Button)
             assert tune.disabled and "sentences" in tune.tooltip
             assert options(app, "treatment") == ["raw corpus", "New treatment…"]
             assert app.query_one("#f-acquire_davies-source_dir", Input).value == ""      # nothing carried over
-            # once the tokens are filtered the sentences can be, and once pivoted, tuned
+            # once the tokens are prepared the sentences can be, and once pivoted, tuned
             _db(tokens / "tokens_processed.db")
-            (tokens / "tokens_processed.db" / "whitelist.txt").write_text("word\t1\n")
+            (tokens / "tokens_processed.db" / "vocabulary.txt").write_text("word\t1\n")
             _db(sentences / "sentences_pivoted.db")
             pick(app, sentences)
             await _settle(app, pilot)
-            assert notice(app) == "" and options(app, "treatment")[0] == "(unnamed) · filtered"
+            assert notice(app) == "" and options(app, "treatment")[0] == "(unnamed) · prepared"
             assert not app.query_one("#stage-btn-tune", Button).disabled
             assert app.query_one("#stage-btn-measure", Button).disabled
             # an n-gram corpus gets the n-gram Acquire form back
@@ -153,7 +153,7 @@ def test_new_davies_corpus_and_its_settings_file(tmp_path):
                                             "db_path_stub": str(root)}
             assert app.project_path == root / "coha" / "token_files" / "lexichron.yaml"
             assert app.query_one("#stage-acquire_davies").display
-            assert app.query_one("#stage-btn-filter", Button).disabled
+            assert app.query_one("#stage-btn-prepare", Button).disabled
             assert "COHA · Davies · tokens" in str(app.query_one("#corpus-line", Static).content)
             assert shown(app) == {"corpus": "COHA · Davies", "release": None, "size": "tokens", "treatment": ".raw"}
             # fill in the Acquire form and save
@@ -194,11 +194,12 @@ def test_davies_form_fields_have_labels_and_help():
     assert {f.name: f.title for f in corpus.fields}["unit"] == "Records"
 
 
-def test_filter_s_blank_fields_say_what_they_default_to_for_the_corpus(tmp_path):
-    """Write vocabulary, Pivot by year and Min real tokens default by what
-    the records are. For a Davies corpus's tokens the vocabulary is written
-    (as for 1-grams) and nothing is pivoted; for its sentences, and for
-    5-grams, the other way round. The stage decides; the form shows it."""
+def test_prepare_s_blank_fields_say_what_they_default_to_for_the_corpus(tmp_path):
+    """Pivot by year and Min real tokens default by what the records are,
+    and the frequency rule belongs to single tokens. A Davies corpus's
+    tokens are prepared into the vocabulary (as 1-grams are) and nothing is
+    pivoted; its sentences, and 5-grams, are held to it and pivoted. The
+    stage decides; the form shows it."""
     root = tmp_path / "corpora"
     for unit in ("token", "sentence"):
         _db(root / "coha" / f"{unit}_files" / f"{unit}s.db")
@@ -206,11 +207,15 @@ def test_filter_s_blank_fields_say_what_they_default_to_for_the_corpus(tmp_path)
     _db(root / "20200217" / "eng" / "5gram_files" / "5grams.db")
     seen = {}
 
+    def applies(app, key):
+        return not app.query_one(f"#row-prepare-{key}").has_class("not-applicable")
+
     async def scenario():
-        app = LexichronApp(None, "filter")
+        app = LexichronApp(None, "prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await _settle(app, pilot)
-            assert app.query_one("#f-filter-output_vocabulary", Select).prompt == "(default)"   # no corpus yet
+            assert app.query_one("#f-prepare-pivot", Select).prompt == "(default)"   # no corpus yet
+            assert applies(app, "vocabulary_size") and applies(app, "combine")       # nothing is ruled out yet
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
             for label, where in (("tokens", root / "coha" / "token_files"),
@@ -219,28 +224,32 @@ def test_filter_s_blank_fields_say_what_they_default_to_for_the_corpus(tmp_path)
                                  ("5-grams", root / "20200217" / "eng" / "5gram_files")):
                 pick(app, where)
                 await _settle(app, pilot)
-                app._show_stage("filter")
+                app._show_stage("prepare")
                 await pilot.pause()
                 app._refresh_preview()
                 await pilot.pause()
-                seen[label] = (app.query_one("#f-filter-output_vocabulary", Select).prompt,
-                               app.query_one("#f-filter-pivot", Select).prompt,
-                               app.query_one("#f-filter-min_context_tokens", Input).placeholder)
-                assert app.query_one("#f-filter-output_vocabulary", Select).value is Select.NULL   # still blank
+                seen[label] = (app.query_one("#f-prepare-pivot", Select).prompt,
+                               app.query_one("#f-prepare-min_context_tokens", Input).placeholder,
+                               applies(app, "vocabulary_size"), applies(app, "vocabulary_year_range"),
+                               applies(app, "combine"), applies(app, "vocabulary"), applies(app, "no_vocabulary"),
+                               not app.query_one("#group-prepare-keep").has_class("not-applicable"))
+                assert app.query_one("#f-prepare-pivot", Select).value is Select.NULL   # still blank
+                assert app.query_one("#f-prepare-vocabulary_size", Input).value == "30000"
         _clean(app)
 
     asyncio.run(scenario())
-    single = ("(default: yes)", "(default: no)", "(default: 1)")
-    text = ("(default: no)", "(default: yes)", "(default: 2)")
+    # prompts; then the frequency rule's two settings, sequences, the vocabulary's two, the kept list
+    single = ("(default: no)", "(default: 1)", True, True, False, False, False, True)
+    text = ("(default: yes)", "(default: 2)", False, False, True, True, True, False)
     assert seen == {"tokens": single, "sentences": text, "1-grams": single, "5-grams": text}
     # and that is what the stage does with a blank
     from lexichron.safeguards import overwrite_target
     kw = {"source": "davies", "repo_corpus_id": "coha", "db_path_stub": str(root), "mode": "restart", "unit": "tokens"}
-    assert overwrite_target("filter", kw).name == "tokens_processed.db"
+    assert overwrite_target("prepare", kw).name == "tokens_processed.db"
 
 
 def test_what_a_run_writes_appears_in_inspect_and_opens_the_next_stage(tmp_path):
-    """The corpus is open while Filter runs. When the vocabulary is written
+    """The corpus is open while Prepare runs. When the vocabulary is written
     it joins Inspect's list, the choice made there is kept, and the state
     line follows, without the corpus being chosen again."""
     root = tmp_path / "corpora"
@@ -260,15 +269,15 @@ def test_what_a_run_writes_appears_in_inspect_and_opens_the_next_stage(tmp_path)
             listed.value = str(tokens / "tokens.db")
             await pilot.pause()
             assert options(app, "treatment")[0] == "raw corpus"
-            # the filter run finishes
+            # the prepare run finishes
             _db(tokens / "tokens_processed.db")
-            (tokens / "tokens_processed.db" / "whitelist.txt").write_text("word\t1\n")
+            (tokens / "tokens_processed.db" / "vocabulary.txt").write_text("word\t1\n")
             app._apply_status(app._collect_status())          # what the 5-second refresh does
             await pilot.pause()
             assert [label for label, _ in listed._options if label] == [
-                "tokens.db", "tokens_processed.db", "tokens_processed.db/whitelist.txt"]
+                "tokens.db", "tokens_processed.db", "tokens_processed.db/vocabulary.txt"]
             assert listed.value == str(tokens / "tokens.db")                        # the choice is kept
-            assert options(app, "treatment")[0] == "(unnamed) · filtered"       # the dropdown follows the run
+            assert options(app, "treatment")[0] == "(unnamed) · prepared"       # the dropdown follows the run
             # nothing changed: the list is left alone
             before = app._inspect_listed
             app._apply_status(app._collect_status())
@@ -291,21 +300,21 @@ def test_a_half_filled_range_is_named_with_its_stage(tmp_path):
     _db(root / "coha" / "token_files" / "tokens.db")
 
     async def scenario():
-        app = LexichronApp(None, "filter")
+        app = LexichronApp(None, "prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await _settle(app, pilot)
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
             pick(app, root / "coha" / "token_files")
             await _settle(app, pilot)
-            app.query_one("#f-filter-output_vocabulary_year_range", Input).value = "1968"
+            app.query_one("#f-prepare-vocabulary_year_range", Input).value = "1968"
             await pilot.pause()
-            with pytest.raises(ConfigError, match="^Filter, Vocabulary years: fill in both"):
+            with pytest.raises(ConfigError, match="^Prepare, Vocabulary years: fill in both"):
                 app._collect()
-            assert "Filter, Vocabulary years" in str(app.query_one("#status", Static).content)
-            app.query_one("#f-filter-output_vocabulary_year_range-end", Input).value = "2009"
+            assert "Prepare, Vocabulary years" in str(app.query_one("#status", Static).content)
+            app.query_one("#f-prepare-vocabulary_year_range-end", Input).value = "2009"
             await pilot.pause()
-            assert app._collect()["filter"]["output_vocabulary_year_range"] == [1968, 2009]
+            assert app._collect()["prepare"]["vocabulary_year_range"] == [1968, 2009]
         _clean(app)
 
     asyncio.run(scenario())
@@ -317,7 +326,7 @@ def test_submit_offers_davies_sized_resources_and_says_why(tmp_path):
     (for acquire, from the archives the source directory holds)."""
     root = tmp_path / "corpora"
     _db(root / "coha" / "token_files" / "tokens.db")
-    # Filter works on a treatment of the tokens; Acquire on the corpus itself
+    # Prepare works on a treatment of the tokens; Acquire on the corpus itself
     treated = root / "coha" / "token_files" / "treatments" / "proj"
     treated.mkdir(parents=True)
     (treated / "lexichron.yaml").write_text(yaml.safe_dump({"corpus": {
@@ -328,18 +337,18 @@ def test_submit_offers_davies_sized_resources_and_says_why(tmp_path):
         (src / "wlp" / f"wlp_{1990 + 10 * i}s.zip").write_bytes(b"")
 
     async def scenario():
-        app = LexichronApp(None, "filter")
+        app = LexichronApp(None, "prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await _settle(app, pilot)
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
             pick(app, treated)
             await _settle(app, pilot)
-            assert app.stage == "filter"
+            assert app.stage == "prepare"
             cpus, mem, time = (app.query_one(f"#f-slurm-{k}", Input) for k in ("cpus", "mem", "time"))
             assert (cpus.value, mem.value, time.value) == ("10", "8G", "00:30:00")
             assert "Davies tokens" in str(app.query_one("#submit-sources", Static).content)
-            assert "token filter took 30 seconds" in str(app.query_one("#submit-guide", Static).content)
+            assert "preparing COHA's tokens took 30 seconds" in str(app.query_one("#submit-guide", Static).content)
             app.select_stage("acquire")                  # the raw corpus's: its settings, not the treatment's
             await _settle(app, pilot)
             assert app.project_path == root / "coha" / "token_files" / "lexichron.yaml"

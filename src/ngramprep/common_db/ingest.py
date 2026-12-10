@@ -1,4 +1,4 @@
-# ngram_filter/pipeline/ingest.py
+# common_db/ingest.py
 """Ingest filtered RocksDB shards into a final database."""
 
 from __future__ import annotations

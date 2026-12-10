@@ -23,7 +23,6 @@ from ngramprep.ngram_acquire.worker import DEFAULT_CHUNK_ENTRIES, SPOOL_FORMATS
 from ngramprep.ngram_acquire.verify import verify_database, describe_verification
 from ngramprep.utilities.memory import memory_report
 from ngramprep.ngram_acquire.reporter import print_pipeline_header, print_final_summary
-from ngramprep.ngram_acquire.io.parse import prepare_multigrams
 from ngramprep.ngram_acquire.utils.filters import make_ngram_type_predicate
 from ngramprep.ngram_acquire.utils.cleanup import safe_db_cleanup
 from ngramprep.ngram_acquire.db.build_path import build_db_path
@@ -61,11 +60,7 @@ def download_and_ingest_to_rocksdb(
         random_seed: Optional[int] = None,
         write_batch_size: int = DEFAULT_WRITE_BATCH_SIZE,
         open_type: str = "write:packed24",
-        compact_after_ingest: bool = True,
         archive_path_stub: Optional[str] = None,
-        combined_multigrams: Optional[set] = None,
-        combined_multigrams_case: Optional[set] = None,
-        combined_multigrams_file: Optional[str] = None,
         chunk_entries: int = DEFAULT_CHUNK_ENTRIES,
         spool_dir: Optional[str] = None,
         progress_path: Optional[str] = None,
@@ -102,23 +97,7 @@ def download_and_ingest_to_rocksdb(
         write_batch_size: Deprecated; chunk_entries now governs batch size.
         open_type: RocksDB profile; "write:packed24" (default) is the bulk-ingest
             profile with the merge operator the pipeline relies on.
-        compact_after_ingest: Ignored: a run that acquired every file always
-            compacts. Each file arrives as its own SST file and
-            auto-compaction is off in the write profile, so compaction is
-            what folds those files together and sums the counts of n-grams
-            that arrived from more than one file; an uncompacted database is
-            an unfinished one. Kept so that older settings files still load.
         archive_path_stub: Optional archive stub directory. Creates structured path: {archive_path_stub}/{release}/{corpus}/{n}gram_files/{n}grams.db.tar.zst
-        combined_multigrams: Optional set of word sequences to combine into one token as the files are
-            read: an entry is two or more words, optionally followed by "=> target", the token the run
-            becomes (e.g., {"working class", "a . i . => A.I."}); without a target the run's own tokens
-            are joined by hyphens in the case they had. The longest match at a position wins. These match
-            whatever their capitalization in the data ("Working Class", "working class").
-        combined_multigrams_case: The same, for sequences that must match as written.
-        combined_multigrams_file: A file of sequences to combine, for a long list: one entry per line,
-            written as in combined_multigrams ("working class", or "a . i . => A.I."); blank lines and
-            lines that start with # are skipped. Its entries are added to combined_multigrams, so they
-            match whatever their capitalization.
         chunk_entries: Entries per spooled chunk. Workers stream parsed entries
             to chunk files on disk instead of holding a whole shard in memory;
             peak memory is roughly (workers + 1) x one chunk of packed values.
@@ -171,26 +150,6 @@ def download_and_ingest_to_rocksdb(
 
     if spool_format not in SPOOL_FORMATS:
         raise ValueError(f"spool_format must be one of {SPOOL_FORMATS}, got {spool_format!r}")
-    if not compact_after_ingest:
-        print("Note: compact_after_ingest is ignored; a complete acquisition is always compacted.")
-
-    # The sequence list is checked before anything is downloaded or created:
-    # an entry of one word could never match, and an entry longer than the
-    # n-grams being acquired never occurs in one line (a 1-gram file has one
-    # token per line, so no list applies there).
-    from ngramprep.utilities.lists import with_list_file
-    combined_multigrams = with_list_file(combined_multigrams, combined_multigrams_file, "combined_multigrams_file")
-    combined_multigrams = prepare_multigrams(combined_multigrams, exact=combined_multigrams_case)
-    if combined_multigrams:
-        n = int(ngram_size)
-        if n == 1:
-            raise ValueError("combined_multigrams cannot apply to 1-grams: each line holds one token, so no "
-                             "sequence ever occurs. Combine sequences when acquiring 2-grams or larger, or clear "
-                             "the list.")
-        too_long = sorted(m for m in combined_multigrams.sequences() if m.count(" ") + 1 > n)
-        if too_long:
-            raise ValueError(f"combined_multigrams: {too_long[0]!r} has {too_long[0].count(' ') + 1} words, which "
-                             f"cannot occur in a {n}-gram; drop it or acquire longer n-grams")
 
     # Build full database path from stub
     db_path = build_db_path(db_path_stub, ngram_size, repo_release_id, repo_corpus_id)
@@ -258,7 +217,7 @@ def download_and_ingest_to_rocksdb(
         progress=progress, start_time=start_time, verify_counts=verify_counts,
         allow_unparsed_lines=allow_unparsed_lines, print_header=header,
         process_kwargs=dict(filter_pred=make_ngram_type_predicate(ngram_type),
-                            combined_multigrams=combined_multigrams, spool_dir=spool_dir,
+                            spool_dir=spool_dir,
                             chunk_entries=chunk_entries, spool_format=spool_format),
         archive=(lambda: _archive_database(db_path, archive_path_stub, ngram_size, repo_release_id, repo_corpus_id))
         if archive_path_stub is not None else None,

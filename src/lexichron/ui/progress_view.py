@@ -59,7 +59,7 @@ LONG_PHASES = {
     "compacting": "compacting the database (all work ingested)",
     "verifying": "verifying the counts (reading the whole database once)",
     "archiving": "archiving the database",
-    "whitelist": "writing the vocabulary",
+    "vocabulary": "applying the frequency rule (ranking the tokens, deleting the rest)",
     "corpus": "writing the year's corpus file(s)",
     "training": "training the year's models",
 }
@@ -86,9 +86,11 @@ TERMS = {
 def terms(doc: Dict[str, Any]) -> Dict[str, str]:
     """The run's words for what it reads: ``TERMS``, with the run's own."""
     return {**TERMS, **{k: str(v) for k, v in (doc.get("terms") or {}).items() if k in TERMS and v}}
-STEP_NOW_FILTER = {**STEP_NOW, "ingesting": "scanning and filtering the work units"}
+
+
+STEP_NOW_PREPARE = {**STEP_NOW, "ingesting": "scanning and preparing the work units"}
 STEP_LATER = {"compacting": "compaction", "verifying": "the count check", "archiving": "archiving",
-              "whitelist": "the vocabulary"}
+              "vocabulary": "the frequency rule"}
 
 
 def summarize(doc: Dict[str, Any], now: Optional[datetime] = None, *,
@@ -150,16 +152,16 @@ def summarize(doc: Dict[str, Any], now: Optional[datetime] = None, *,
     # not yet finished count too.
     # (Known from the first frame: a run that reports files in flight says so
     # before any line is read, so the screen does not change its tiles later.)
-    # A filter run reads source records and keeps some, the same way; its
+    # A Prepare run reads source records and keeps some, the same way; its
     # workers report as they go too (from 0.13; an older run's record shows
     # entries kept per second, as it did).
     stage_name = doc.get("stage", "acquire")
     scanning = ((stage_name == "acquire" and ("lines" in counters or "in_flight" in doc))
-                or (stage_name == "filter" and "in_flight" in doc))
+                or (stage_name == "prepare" and "in_flight" in doc))
     if scanning:
-        scanned = int(counters.get("scanned" if stage_name == "filter" else "lines", 0)) + int(in_flight.get("lines", 0))
+        scanned = int(counters.get("scanned" if stage_name == "prepare" else "lines", 0)) + int(in_flight.get("lines", 0))
         rate = (scanned / work_elapsed) if work_elapsed and work_elapsed > 0 else 0.0
-        rate_unit = "records scanned/s" if stage_name == "filter" else terms(doc)["rate"]
+        rate_unit = "records scanned/s" if stage_name == "prepare" else terms(doc)["rate"]
     else:
         rate = (entries / elapsed) if elapsed and elapsed > 0 else 0.0
         rate_unit = "entries/s"
@@ -218,7 +220,7 @@ def summarize(doc: Dict[str, Any], now: Optional[datetime] = None, *,
         status = (f"{step_text}: " if step_text else "") + f"{LONG_PHASES[phase]} ({for_how_long} so far)"
         eta = None
     elif state == "running" and step_text:
-        now_text = STEP_NOW_FILTER if stage_name == "filter" else {**STEP_NOW, "ingesting": terms(doc)["reading_now"]}
+        now_text = STEP_NOW_PREPARE if stage_name == "prepare" else {**STEP_NOW, "ingesting": terms(doc)["reading_now"]}
         status = f"{step_text}: {now_text.get(phase, phase)}"
     else:
         status = state
@@ -253,8 +255,8 @@ def summarize(doc: Dict[str, Any], now: Optional[datetime] = None, *,
     current = list(doc.get("current") or [])
     phases = doc.get("phases") or {}
     # What a worker does with a unit differs by stage: acquisition downloads
-    # and parses a file, filtering scans a key range.
-    if doc.get("stage") == "filter":
+    # and parses a file, preparing scans a key range.
+    if doc.get("stage") == "prepare":
         # a finished unit is adopted by the database in one short step, as an acquired file is
         phases = dict(phases, handover=int(phases.get("parsed", 0)) + int(phases.get("ingesting", 0))) if phases else phases
         phase_labels = (("queued", "waiting for a worker"), ("parsing", "scanning"),
@@ -288,16 +290,16 @@ def summarize(doc: Dict[str, Any], now: Optional[datetime] = None, *,
     else:
         current_text = f"{len(current)} {unit} in flight"
     inputs = doc.get("inputs") or {}
-    labels = {"source": "Source", "vocabulary": "Vocabulary", "lemmas": "Lemmas", "always_include": "Always keep",
-              "always_include_case": "Always keep (match case)"}
+    labels = {"source": "Source", "vocabulary": "Vocabulary", "lemmas": "Lemmas", "keep": "Kept as written",
+              "combine": "Combined"}
     inputs_text = "  ·  ".join(f"{labels.get(k, k)}: {v}" for k, v in inputs.items() if v)
-    if doc.get("stage") == "filter" and "vocabulary" in inputs and not inputs.get("vocabulary"):
-        inputs_text += "  ·  Vocabulary: none (rule filters only)"
+    if doc.get("stage") == "prepare" and "vocabulary" in inputs and not inputs.get("vocabulary"):
+        inputs_text += "  ·  Vocabulary: none (the rules alone)"
     corpus = doc.get("corpus") or {}
     corpus_text = ""
     # The whole-corpus total is acquisition's: files downloaded over several
-    # jobs. A filter run's units are not files and carry no byte counts.
-    if doc.get("stage") != "filter" and corpus and (corpus.get("files") or 0) > 0:
+    # jobs. A Prepare run's units are not files and carry no byte counts.
+    if doc.get("stage") != "prepare" and corpus and (corpus.get("files") or 0) > 0:
         all_files = int(doc.get("files_total", 0))
         n = int(corpus.get("files", 0))
         parts_c = [f"{n}/{all_files} files" if all_files else f"{n} files",
@@ -332,9 +334,9 @@ def warnings(doc: Dict[str, Any], *, state: Optional[str] = None, stopped: bool 
     running = state == "running" and not stopped
     out: List[str] = []
     stage = doc.get("stage") or "acquire"
-    if stage not in ("acquire", "filter"):
+    if stage not in ("acquire", "prepare"):
         return out
-    unit = "work unit" if stage == "filter" else "file"
+    unit = "work unit" if stage == "prepare" else "file"
     failed = int(doc.get("files_failed", 0))
     if failed:
         names = [f.get("file", "") for f in (doc.get("failed_files") or [])][:3]
@@ -343,12 +345,19 @@ def warnings(doc: Dict[str, Any], *, state: Optional[str] = None, stopped: bool 
                    + (f"The run will finish the other {unit}s and then stop with an error, without compacting or "
                       "checking the counts; run it again to retry them." if running else
                       "The database is incomplete and was not compacted; run again to retry them."))
-    if stage == "filter":
+    if stage == "prepare":
         verification = doc.get("verification") or {}
         if verification.get("status") == "mismatch":
             ledger, found = verification.get("ledger") or {}, verification.get("database") or {}
             source = verification.get("source") or {}
-            if (found.get("match_total"), found.get("volume_total")) != (ledger.get("match_total"), ledger.get("volume_total")):
+            frequency = verification.get("frequency") or {}
+            if frequency.get("status") == "mismatch":
+                out.append("The vocabulary does not hold what the frequency rule left: occurrences differ by "
+                           f"{int(frequency['held']['match_total']) - int(frequency['expected']['match_total']):+,}. "
+                           "Do not use this database.")
+            # a database the frequency rule has already cut is judged by the line above
+            if verification.get("emitted_checked", True) and \
+                    (found.get("match_total"), found.get("volume_total")) != (ledger.get("match_total"), ledger.get("volume_total")):
                 out.append("The counts in the database do not match what the work units emitted: occurrences differ by "
                            f"{int(found.get('match_total', 0)) - int(ledger.get('match_total', 0)):+,}, volume counts by "
                            f"{int(found.get('volume_total', 0)) - int(ledger.get('volume_total', 0)):+,}. "
@@ -360,8 +369,8 @@ def warnings(doc: Dict[str, Any], *, state: Optional[str] = None, stopped: bool 
                            "Do not use this database.")
             balance = verification.get("balance") or {}
             if balance.get("status") == "mismatch":
-                out.append("What the filter kept and what it dropped do not add up to what it read: occurrences differ by "
-                           f"{int(balance['difference']['match_total']):+,}. Counts were lost or made inside the filter. "
+                out.append("What the stage kept and what it dropped do not add up to what it read: occurrences differ by "
+                           f"{int(balance['difference']['match_total']):+,}. Counts were lost or made inside the stage. "
                            "Do not use this database.")
             bad = int(found.get("disordered", 0)) + int(found.get("malformed", 0)) + int(source.get("disordered", 0))
             if bad:
@@ -452,9 +461,9 @@ def _pct(part: float, whole: float) -> str:
 
 def unit_label(doc: Dict[str, Any]) -> str:
     """What a run's progress counts: files for acquisition, work units (key
-    ranges) for filtering. Filter documents written before the label was
+    ranges) for preparing. Prepare documents written before the label was
     recorded still count work units."""
-    return doc.get("unit_label") or ("work units" if doc.get("stage") == "filter" else "files")
+    return doc.get("unit_label") or ("work units" if doc.get("stage") == "prepare" else "files")
 
 
 def meters(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tuple[str, str, str]]]]:
@@ -482,7 +491,7 @@ def meters(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tu
     # (Tile notes stay short enough not to wrap: a figure or a caveat, never
     # an explanation. The headline names the steps; the README explains the tiles.)
     if info.get("step_text"):
-        remaining_note = ("units only" if stage == "filter" else "files only") if info["eta_s"] is not None else ""
+        remaining_note = ("units only" if stage == "prepare" else "files only") if info["eta_s"] is not None else ""
     else:
         remaining_note = "estimate"
     progress_tiles = [
@@ -493,9 +502,9 @@ def meters(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tu
         (("Rate", f"{done / info['elapsed_s'] * 3600:.1f}/h" if info["elapsed_s"] else "—",
           "years" if stage == "measure" else "models")
          if stage in ("tune", "train", "measure") else
-         ("Scan rate", f"{fmt_count(info['rate'])}/s", "records" if stage == "filter" else terms(doc)["rate_note"])
+         ("Scan rate", f"{fmt_count(info['rate'])}/s", "records" if stage == "prepare" else terms(doc)["rate_note"])
          if info.get("scanning") else
-         ("Rate", f"{fmt_count(info['rate'])}/s", "entries kept" if stage == "filter" else "entries")),
+         ("Rate", f"{fmt_count(info['rate'])}/s", "entries kept" if stage == "prepare" else "entries")),
         ("Elapsed", fmt_duration(info["elapsed_s"]), info.get("step_text") or ""),
         ("Remaining", fmt_duration(info["eta_s"]) if info["eta_s"] is not None else "—", remaining_note),
     ]
@@ -525,7 +534,7 @@ def meters(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tu
             ("Years left", f"{left:,}" + (f" of {total:,}" if total else ""), "this run"),
         ]))
     elif phases and (current or info.get("state") == "running"):
-        if stage == "filter":
+        if stage == "prepare":
             phases = dict(phases, handover=int(phases.get("parsed", 0)) + int(phases.get("ingesting", 0)))
             labels = (("queued", "Waiting for a worker"), ("parsing", "Scanning"),
                       ("handover", "Waiting for the database"))
@@ -570,7 +579,7 @@ def meters(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tu
             ("Models read", f"{int(counters.get('models', 0)):,}", "this run"),
             ("Words", f"{int(counters.get('words', 0)):,}", "series"),
         ]))
-    elif stage == "filter":
+    elif stage == "prepare":
         scanned = int(counters.get("scanned", 0))
         flying = int((doc.get("in_flight") or {}).get("lines", 0))      # units still being scanned
         kept = int(counters.get("kept", 0))
@@ -597,17 +606,18 @@ def meters(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tu
             dropped = int(counters.get("ngrams_dropped_context", 0))
             tiles.append(("Too few real tokens", f"{dropped:,}", _pct(dropped, ngrams) + " of records"))
             groups.append(("Dropped by rule", tiles))
-        groups += filter_checks(doc, info)
+        groups += prepare_checks(doc, info)
     else:
         groups += acquire_groups(doc, info, db_tile())
     return groups
 
 
-def filter_checks(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tuple[str, str, str]]]]:
-    """A filter run's checks (see ngramprep.ngram_filter.pipeline.orchestrator):
-    the destination against what the work units recorded emitting, and what
-    they recorded reading against what the source database holds. Shown from
-    the start; absent for a run from before the checks existed."""
+def prepare_checks(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, List[Tuple[str, str, str]]]]:
+    """A Prepare run's checks (see ngramprep.ngram_prepare.pipeline):
+    the destination against what the work units recorded emitting, what
+    they recorded reading against what the source database holds, and, for
+    a vocabulary, what the frequency rule left against what it removed.
+    Shown from the start."""
     checks = doc.get("checks")
     verification = doc.get("verification") or {}
     if checks is None and not verification:
@@ -623,8 +633,12 @@ def filter_checks(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, 
         return (f"occurrences {int(a.get('match_total', 0)) - int(b.get('match_total', 0)):+,}; "
                 f"volume counts {int(a.get('volume_total', 0)) - int(b.get('volume_total', 0)):+,}")
 
+    frequency = verification.get("frequency") or {}
+    # a database the frequency rule had already cut holds less than was emitted: the rule's check judges it
+    after_rule = verification.get("emitted_checked") is False
     emitted_ok = ("match_total" in found and not ledger.get("unledgered")
-                  and (found.get("match_total"), found.get("volume_total")) == (ledger.get("match_total"), ledger.get("volume_total"))
+                  and (after_rule or (found.get("match_total"), found.get("volume_total"))
+                       == (ledger.get("match_total"), ledger.get("volume_total")))
                   and not (found.get("disordered") or found.get("malformed")))
     if status == "skipped" or checks.get("verify_counts") is False:
         counts = ("not checked", "verify_counts off")
@@ -651,7 +665,7 @@ def filter_checks(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, 
     else:
         src = ("pending", "") if running else ("not reached", "")
 
-    # read = kept + dropped: that filtering only moved counts. The share dropped is shown as the run goes.
+    # read = kept + dropped: that the stage only moved counts. The share dropped is shown as the run goes.
     balance = verification.get("balance") or {}
     read_now = int(ledger.get("source_match", counters.get("source_match", 0)))
     dropped_now = int(ledger.get("dropped_match", counters.get("dropped_match", 0)))
@@ -663,15 +677,25 @@ def filter_checks(doc: Dict[str, Any], info: Dict[str, Any]) -> List[Tuple[str, 
     elif balance.get("status") == "mismatch":
         bal = ("DOES NOT ADD UP", difference({"match_total": balance["difference"]["match_total"],
                                               "volume_total": balance["difference"]["volume_total"]}, {}))
-    elif balance.get("status") == "unknown":
-        bal = ("not known", share)
     else:
         bal = (("pending", share) if running else ("not reached", share))
 
-    occurrences = int(found.get("match_total", ledger.get("match_total", counters.get("match_total", 0))))
+    held = frequency.get("held") or found
+    occurrences = int(held.get("match_total", ledger.get("match_total", counters.get("match_total", 0))))
     reordered = int(ledger.get("reordered", counters.get("reordered", 0)))
-    tiles = [("Counts", counts[0], counts[1]), ("Source", src[0], src[1]), ("Kept + dropped", bal[0], bal[1]),
-             ("Occurrences", f"{occurrences:,}", ""),
+    tiles = [("Counts", counts[0], counts[1]), ("Source", src[0], src[1]), ("Kept + dropped", bal[0], bal[1])]
+    if "vocabulary" in (doc.get("steps") or []) or frequency:
+        if frequency.get("status") == "verified":
+            rule = ("adds up", f"{int(frequency['removed']['tokens']):,} tokens removed")
+        elif frequency.get("status") == "mismatch":
+            rule = ("DOES NOT ADD UP", difference(frequency["held"], frequency["expected"]))
+        elif status == "skipped" or checks.get("verify_counts") is False:
+            rule = ("not checked", "")
+        else:
+            rule = (("checking", "") if running and phase == "vocabulary" else
+                    ("pending", "") if running else ("not reached", ""))
+        tiles.append(("Frequency rule", rule[0], rule[1]))
+    tiles += [("Occurrences", f"{occurrences:,}", ""),
              ("Reordered values", f"{reordered:,}", "corrected" if reordered else "")]
     unledgered = int(ledger.get("unledgered", 0))
     if unledgered:

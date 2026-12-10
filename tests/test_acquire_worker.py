@@ -39,11 +39,13 @@ def _collect(chunk_paths):
     return out
 
 
-def test_worker_sums_colliding_tagged_variants(monkeypatch, tmp_path):
+def test_worker_sums_a_key_that_repeats_in_its_file(monkeypatch, tmp_path):
+    """Google's files hold an n-gram once, but a Davies corpus's units repeat,
+    so the writer sums a key it is given twice."""
     payload = _gz([
         "working_NOUN class_NOUN in_ADP\t1990,500,80\t2000,600,90",
-        "working_NOUN class_VERB in_ADP\t1990,20,5",
         "other_NOUN thing_NOUN here_ADV\t1990,1,1",
+        "working_NOUN class_NOUN in_ADP\t1990,20,5",
     ])
     monkeypatch.setattr(
         worker_mod, "stream_download_with_retries",
@@ -52,14 +54,13 @@ def test_worker_sums_colliding_tagged_variants(monkeypatch, tmp_path):
 
     msg, chunks, nbytes, entries, _lines, _stats = worker_mod.process_and_ingest_file(
         "http://example/3-00000-of-00001.gz", 1,
-        filter_pred=None, log_file_path=None,
-        combined_multigrams={"working class"}, spool_dir=str(tmp_path), spool_format="chunk",
+        filter_pred=None, log_file_path=None, spool_dir=str(tmp_path), spool_format="chunk",
     )
 
     assert msg.startswith("SUCCESS")
     data = _collect(chunks)
-    assert set(data) == {"working-class_NOUN in_ADP", "other_NOUN thing_NOUN here_ADV"}
-    assert _unpack(data["working-class_NOUN in_ADP"]) == [(1990, 520, 85), (2000, 600, 90)]
+    assert set(data) == {"working_NOUN class_NOUN in_ADP", "other_NOUN thing_NOUN here_ADV"}
+    assert _unpack(data["working_NOUN class_NOUN in_ADP"]) == [(1990, 520, 85), (2000, 600, 90)]
     assert nbytes > 0 and entries == 2
 
 
@@ -75,7 +76,7 @@ def test_worker_splits_into_chunks_and_bounds_memory(monkeypatch, tmp_path):
     assert not list(tmp_path.glob("*.part"))
 
 
-def test_worker_without_combining_keeps_variants_separate(monkeypatch, tmp_path):
+def test_worker_keeps_tagged_variants_separate(monkeypatch, tmp_path):
     payload = _gz([
         "working_NOUN class_NOUN in_ADP\t1990,500,80",
         "working_NOUN class_VERB in_ADP\t1990,20,5",
@@ -178,10 +179,10 @@ def test_worker_totals_what_it_keeps(monkeypatch, tmp_path, fast):
     from ngramprep.ngram_acquire.utils.filters import make_ngram_type_predicate
     msg, chunks, _, entries, lines, stats = _run(monkeypatch, tmp_path, [
         "working_NOUN class_NOUN in_ADP\t1990,500,80\t2000,600,90",
-        "working_NOUN class_VERB in_ADP\t1990,20,5",              # collapses onto the line above
+        "working_NOUN class_NOUN in_ADP\t1990,20,5",              # the same key again: summed with the line above
         "other_NOUN thing_NOUN here_ADV\t1990,1,1",
         "untagged words here\t1990,1000,1000",                    # filtered out: not in the totals
-    ], filter_pred=make_ngram_type_predicate("tagged"), combined_multigrams={"working class"})
+    ], filter_pred=make_ngram_type_predicate("tagged"))
     assert msg.startswith("SUCCESS") and entries == 2 and lines == 4
     assert stats == {"match_total": 500 + 600 + 20 + 1, "volume_total": 80 + 90 + 5 + 1,
                      "problem_lines": 0, "reordered": 0}

@@ -5,7 +5,7 @@
 Each subcommand reads the project file, merges any ``--set`` overrides, builds
 the keyword arguments for the stage's Python entry point, and calls it. With
 ``--dry-run`` it prints the call instead. When the settings make the stage
-delete earlier output (``acquire.overwrite_db``, ``filter.mode = restart``,
+delete earlier output (``acquire.overwrite_db``, ``prepare.mode = restart``,
 ``tune.mode = restart``, ``train.mode = restart``) it says what and how much and asks first; ``--yes``
 answers for a batch job, which otherwise stops there.
 """
@@ -32,9 +32,9 @@ STAGES: Dict[str, tuple[str, str]] = {
         "ngramprep.ngram_acquire:download_and_ingest_to_rocksdb",
         "Download Google Books n-gram files and ingest them into RocksDB",
     ),
-    "filter": (
-        "lexichron.stages.filter:filter_ngrams",
-        "Filter a raw n-gram database (lowercase, lemmatize, stopwords, vocabulary)",
+    "prepare": (
+        "lexichron.stages.prepare:prepare_ngrams",
+        "Prepare an acquired database: transform its tokens, exclude by rule and vocabulary",
     ),
     "tune": (
         "lexichron.stages.tune:tune_models",
@@ -62,7 +62,7 @@ STAGES_BY_SOURCE: Dict[str, Dict[str, tuple[str, str]]] = {
             "Read a Davies corpus's own files (COHA) into a raw database of text units by year",
         ),
         # the same functions as for n-grams: they are told the kind of corpus
-        "filter": STAGES["filter"],
+        "prepare": STAGES["prepare"],
         "tune": STAGES["tune"],
         "train": STAGES["train"],
         "measure": STAGES["measure"],
@@ -186,8 +186,7 @@ def _run_stage(stage: str, args: argparse.Namespace) -> int:
     print(f"lexichron {__version__}: running stage '{stage}'", flush=True)
     try:
         # A list kept in a file is read here as well as by the stage, so that the record of
-        # the run holds the entries used: the filter learns from an acquire run's record
-        # which tokens it combined, and a path alone would not tell it.
+        # the run holds the entries used and not only where they were read from.
         from ngramprep.utilities.lists import merge_list_files
         kwargs = merge_list_files(kwargs)
         func(**kwargs)
@@ -313,7 +312,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument(
             "--yes", "-y", action="store_true",
             help="go ahead without asking when the settings delete earlier output "
-                 "(acquire.overwrite_db, filter.mode = restart, tune.mode = restart, train.mode = restart); "
+                 "(acquire.overwrite_db, prepare.mode = restart, tune.mode = restart, train.mode = restart); "
                  "a batch job cannot be asked and stops without this",
         )
         p.set_defaults(stage=stage)

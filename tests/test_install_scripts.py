@@ -71,7 +71,8 @@ def env(tmp_path):
     (home / ".bashrc").write_text("# rc\n")
     # install_ui.sh copies /opt/lexichron/host_bridge.sh; point a copy at a temp path
     ui_copy = tmp_path / "install_ui.sh"
-    ui_copy.write_text(INSTALL_UI.read_text().replace("/opt/lexichron/host_bridge.sh", str(BRIDGE)))
+    ui_copy.write_text(INSTALL_UI.read_text().replace("/opt/lexichron/host_bridge.sh", str(BRIDGE))
+                       .replace("/opt/lexichron/host_update.sh", str(BRIDGE.with_name("host_update.sh"))))
     fake_bin = tmp_path / "fakebin"
     log = tmp_path / "calls.log"
     _fake_apptainer(fake_bin, log, ui_copy)
@@ -113,6 +114,10 @@ def test_install_ui_writes_both_commands(env):
     # one bridge directory per session, named by host and launcher pid
     assert 'BRIDGE_DIR="$HOME/.lexichron/bridge/$host-$$"' in ui and "kill -0" in ui
     assert "rm -rf \"$BRIDGE_DIR\"" in ui                                  # removed on exit
+    # the update: a host command of its own, and what the UI's exit status 75 starts
+    assert (env["home"] / ".lexichron" / "host_update.sh").exists()
+    assert 'if [ "${1:-}" = update ]' in (bin_dir / "lexichron").read_text()
+    assert "LEXICHRON_CAN_UPDATE=1" in ui and "-eq 75" in ui and 'exec "$0" "$@"' in ui
 
 
 def test_lexichron_wrapper_runs_in_image_and_repulls_when_missing(env):

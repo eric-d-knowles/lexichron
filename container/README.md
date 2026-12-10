@@ -20,8 +20,7 @@ it automates, for when something needs doing manually:
   `lexichron-ui` commands, which re-pull the image if it is purged.
 
 - `lexichron.def` — Apptainer definition. Builds lexichron from the repository
-  checkout and bakes in Enchant, Hunspell dictionaries, spaCy models and the
-  NLTK Swadesh list. Defines two apps: `new-project` (the documented user
+  checkout and bakes in Enchant, Hunspell dictionaries and spaCy models. Defines two apps: `new-project` (the documented user
   path) and `register-kernel`, which `new-project` calls to write the
   kernelspec and which can also be run on its own to get a kernel for the
   bare image (`apptainer run --app register-kernel lexichron.sif`).
@@ -32,6 +31,17 @@ it automates, for when something needs doing manually:
   the bridge writes the answer. `new_project.sh` writes the
   `.venv/lexichron-ui` launcher that starts both, and copies the bridge to
   `<project>/.lexichron/` on every run.
+- `host_update.sh` — what `lexichron update` runs, on the *host*: an image
+  cannot replace itself. It asks GitHub for the latest release, fetches that
+  release's `install.sh` (else the one in the current image) to download the
+  image and rewrite the commands, runs the new image's `new-project` on a
+  project given with `--project`, lists projects still on an older image
+  (found through their kernels and `.venv/LEXICHRON_IMAGE`) and offers to
+  delete images nothing uses. The UI cannot run it, so the UI ends with
+  exit status 75 and the launcher that started it (`lexichron-ui`, or a
+  project's `.venv/lexichron-ui`) runs the updater and starts again.
+  `install` copies it to `~/.lexichron/`, `new-project` to
+  `<project>/.lexichron/`.
 - `host_kernel.sh` — copied by `new_project.sh` to `<project>/.venv/host-kernel`,
   which the project's kernelspec runs: it starts the bridge beside the kernel
   (one bridge directory per kernel) and then `.venv/host-python`, so notebooks

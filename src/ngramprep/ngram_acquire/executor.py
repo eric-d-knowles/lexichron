@@ -31,8 +31,6 @@ def process_files(
         db: rs.DB,
         *,
         filter_pred: Optional[Callable[[str], bool]] = None,
-        combined_multigrams: Optional[set] = None,
-        combined_multigrams_case: Optional[set] = None,
         spool_dir: Optional[str] = None,
         chunk_entries: int = DEFAULT_CHUNK_ENTRIES,
         write_batch_size: Optional[int] = None,  # accepted for compatibility; chunk_entries governs
@@ -60,8 +58,6 @@ def process_files(
         workers: Number of concurrent workers
         db: RocksDB database handle
         filter_pred: Optional predicate to filter ngrams by text
-        combined_multigrams: Optional word sequences to combine, matched whatever their capitalization
-        combined_multigrams_case: Sequences that must match as written
         spool_dir: Directory for chunk files (default: a fresh temp directory)
         chunk_entries: Entries per chunk file
         write_batch_size: Ignored (kept so older callers do not break)
@@ -155,8 +151,6 @@ def process_files(
                                 idx,
                                 filter_pred,
                                 log_file_path,
-                                combined_multigrams=combined_multigrams,
-                                combined_multigrams_case=combined_multigrams_case,
                                 spool_dir=spool_path,
                                 chunk_entries=chunk_entries,
                                 spool_format=spool_format,

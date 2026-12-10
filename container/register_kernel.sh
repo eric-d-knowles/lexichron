@@ -15,8 +15,8 @@
 #                  (/scratch, /vast, /gpfs, /work, /project, /projects, /data)
 #                  are bound automatically when they exist on the host and
 #                  are not already bound by the site configuration.
-#   --name NAME    Kernel identifier (default: derived from the image file
-#                  name, e.g. "lexichron-0.2.0").
+#   --name NAME    Kernel identifier (default: "lexichron"; it holds no
+#                  version, so registering a newer image replaces the kernel).
 #   --display NAME Display name in the kernel menu
 #                  (default: "Python (lexichron 0.2.0)").
 #   --python PATH  Python interpreter to run inside the container (default:
@@ -78,7 +78,9 @@ fi
 # ---------------------------------------------------------------------------
 BASENAME="$(basename "$IMAGE" .sif)"                 # lexichron-0.2.0
 VERSION="${BASENAME#lexichron-}"                     # 0.2.0 (or the basename if no prefix)
-[ -n "$KERNEL_NAME" ]  || KERNEL_NAME="$BASENAME"
+# The name carries no version: registering a newer image replaces the kernel
+# under the name notebooks already hold. The menu's label says the version.
+[ -n "$KERNEL_NAME" ]  || KERNEL_NAME="lexichron"
 [ -n "$DISPLAY_NAME" ] || DISPLAY_NAME="Python (lexichron ${VERSION})"
 
 # ---------------------------------------------------------------------------

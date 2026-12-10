@@ -6,7 +6,10 @@ tuning search scores and how it picks its suggestions, how the replicate
 design gives a standard error, and what `measure` computes.
 
 - [Lemmas and part of speech](#lemmas-and-part-of-speech)
-- [Counts after filtering](#counts-after-filtering)
+- [Tokens kept as written](#tokens-kept-as-written)
+- [Combined sequences](#combined-sequences)
+- [The vocabulary](#the-vocabulary)
+- [Counts after preparing](#counts-after-preparing)
 - [Hyperparameter search (`tune`)](#hyperparameter-search-tune)
 - [Final models (`train`)](#final-models-train)
 - [Your words' time series (`measure`)](#your-words-time-series-measure)
@@ -17,7 +20,7 @@ design gives a standard error, and what `measure` computes.
 `lemmatize_by_tag`, on by default; English.
 spaCy's lookup table gives one lemma per spelling: *building* becomes *build*
 whether it is a noun or a verb. Google's tagged n-grams say which it is, and
-the filter uses the tag where spaCy's tables vouch for the answer. For a
+the Prepare stage uses the tag where spaCy's tables vouch for the answer. For a
 noun, verb, adjective or adverb:
 
 1. an irregular form listed for that part of speech wins (*leaves* the noun
@@ -29,15 +32,91 @@ noun, verb, adjective or adverb:
 4. a word the tables do not know, or no tag: the lookup decides.
 
 Nothing is ever stripped from an unknown word (spaCy's rule lemmatizer, given
-only a coarse tag, turns *business* into *busines*). A vocabulary must be
-lemmatized the same way as the n-grams filtered against it: each run records
-how, and the stage refuses a mismatch, so after changing the setting run the
-unigram filter again. Untagged n-grams always get the lookup alone.
+only a coarse tag, turns *business* into *busines*). Untagged n-grams
+always get the lookup alone.
 
-## Counts after filtering
+## Tokens kept as written
+
+`keep` is one list, and an entry is a token as it should appear in the
+prepared database. For each token in the data, in this order:
+
+1. If its spelling is an entry, it is written as it is: not lowercased, not
+   lemmatized.
+2. Otherwise, if lowercasing is on and its lowercased spelling is an entry,
+   it is written lowercased and not lemmatized. Only a lowercase entry can
+   match this way, so an entry with a capital means that spelling alone.
+3. Otherwise it is transformed as usual (lowercased, lemmatized), and if
+   the result is an entry it is kept.
+
+A token kept by any of the three passes every exclusion rule: stopwords,
+letters only, length, the vocabulary, and for 1-grams the vocabulary size.
+So `boys` keeps the plural as its own token (*boys*, *Boys* and *BOYS* all
+become `boys`), `Boys` keeps the capitalized spelling apart from the rest,
+and `boy` leaves the transforms alone and guarantees `boy` its place. The
+part-of-speech tag plays no part: tags are stripped from what is written,
+so an entry is a plain word.
+
+The list belongs to the vocabulary. It is set where the 1-grams are
+prepared, and longer n-grams held to that vocabulary read it from the
+vocabulary's own record, so a token kept apart from its lemma there is
+kept apart in the text too. Giving the longer n-grams a different list is
+an error. Longer n-grams prepared with a word-list file of your own, or
+with `no_vocabulary`, use the list in their own settings.
+
+## Combined sequences
+
+`combine` joins listed word sequences into one token, before anything else
+is done to the n-gram. An entry is two or more words as the corpus
+tokenizes them (*A.I.* is `a . i .`), optionally followed by `=> token`;
+without that the token is the entry's words joined by hyphens. The words
+are matched without their tags. With lowercasing on, a sequence written in
+lowercase matches the words in any capitalization; a sequence with a
+capital, and every sequence when lowercasing is off, matches that spelling
+alone. Where entries overlap, the longest one that matches at a position
+wins. The token is written as made: it is not lowercased, lemmatized or
+excluded, and it need not be in the vocabulary.
+
+An n-gram shrinks by the words a sequence loses: the 5-gram *the working
+class in America* becomes the four tokens *the working-class in America*.
+A longer n-gram that is one sequence and nothing else is a single token,
+which `min_context_tokens` (2 by default) drops, as it gives no context.
+N-grams that become the same after combining have their counts added.
+Because a sequence must fit inside one n-gram, a 5-gram corpus can combine
+at most five words, and an occurrence of a sequence is counted once for
+every n-gram that contains it whole, as any word is.
+
+Combining applies to the longer n-grams (a Davies corpus's sentences). The
+combined tokens do not occur in the 1-grams and are not in the vocabulary;
+they pass it by being combined. Their frequency is therefore not what
+admitted them: every listed sequence is kept however rare.
+
+## The vocabulary
+
+Preparing the 1-grams (a Davies corpus's tokens) makes the vocabulary. The
+tokens are transformed and the stopword, letters and length rules applied,
+with the counts of spellings that become the same token added. The
+frequency rule then ranks what is left by total occurrences and deletes
+from the database every token outside the `vocabulary_size` most frequent.
+With `vocabulary_year_range`, only tokens present in every year of the
+range the corpus has text for are ranked (with year bins, every bin); with
+`vocabulary_spell_check`, only correctly spelled ones. Tokens on the keep
+list are never deleted. A listed token frequent enough to rank takes one of
+the N places; one that is not is kept besides, so the vocabulary can be
+larger than N by the number of rare listed tokens.
+
+The prepared 1-gram database is the vocabulary. `vocabulary.txt` inside it
+lists the tokens with their counts, most frequent first, the rare listed
+tokens last; it is written for reading and is not an input. Longer n-grams
+are held to the database: a token is kept if, after its own transforms, it
+is in it. The two must be transformed alike, or tokens they treat
+differently would silently be dropped: the vocabulary records whether its
+tokens were lowercased and lemmatized and how lemmas were made, and a run
+whose settings differ is refused.
+
+## Counts after preparing
 
 When spellings merge under one lemma their volume counts are added, so a
-filtered record's volume count is an upper bound on the books it appears in.
+prepared record's volume count is an upper bound on the books it appears in.
 Occurrence counts are exact.
 
 ## Hyperparameter search (`tune`)
@@ -276,7 +355,7 @@ first.
                        ensemble="eng-us-final", name="gender", kind="projection",
                        words=["doctor", "nurse", "engineer"],
                        positive=["he", "him", "man", "men"], negative=["she", "her", "woman", "women"])
-  import pandas as pd
+  import pandas as pd     # not part of lexichron: %pip install pandas
   series = pd.read_csv(f"{out}/series.tsv", sep="\t")      # year, word, mean, se, n, ...
   ```
 
@@ -307,13 +386,13 @@ there; in COHA none is that long.
 the word/lemma/part-of-speech edition (`wlp/`) and stores each token with a
 coarse tag, `building_NOUN`, mapped from the corpus's CLAWS7 tag (the first
 alternative of an ambiguous tag; proper nouns are `NOUN`, as in Google's
-files). The filter then makes lemmas by tag exactly as it does for tagged
+files). The Prepare stage then makes lemmas by tag exactly as it does for tagged
 n-grams, which is what makes a COHA series comparable with a Google Books
 one. `untagged` reads the plain-text edition (`text/`) and stores bare
 words, which get the lookup lemma. The two editions hold the same text and
 are cut into the same units. Use the same `ngram_type` and `genres` for the
 tokens and the sentences; a vocabulary lemmatized the other way is refused
-at filter time, but nothing checks the genres.
+when it is prepared, but nothing checks the genres.
 
 **Genres** are chosen when the corpus is acquired, not later: the database
 has no place for them. Another selection is another `db_path_stub`.
@@ -321,12 +400,12 @@ has no place for them. Another selection is another `db_path_stub`.
 **Time.** A document's own year is stored. One year of COHA is little text
 (a tuning search on 2004 and 2005 trained usable models, but two halves of a
 year's text agreed on almost none of a word's nearest neighbours), so set
-the filter's `bin_size` (5 or 10) unless you have a reason not to. Set the
+Prepare's `bin_size` (5 or 10) unless you have a reason not to. Set the
 same `bin_size` on the tokens, so the vocabulary's year range asks a word to
 occur in every bin rather than every year.
 
 A binned database holds each bin under its first year (1965, 1970, ... for
-five-year bins). Tune and train read the bin size from the filter's record
+five-year bins). Tune and train read the bin size from the Prepare run's record
 in the database: train makes an ensemble for every bin the study period
 touches (1968-2009 gives 1965 ... 2005, the first bin holding 1965-1969),
 tune samples bins and scores two bins in a row as adjacent, and chosen

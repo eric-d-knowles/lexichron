@@ -97,28 +97,6 @@ def test_failed_shard_is_reported_not_marked(monkeypatch, tmp_path, fake_store):
     assert PROCESSED_PREFIX + b"1-00001-of-00002.gz" not in db.data
 
 
-def test_sequence_list_is_refused_where_it_cannot_apply_before_anything_runs(tmp_path):
-    """A 1-gram line holds one token, and a sequence longer than the n-grams
-    never fits in one line, so such lists can never match: the entry point
-    says so at once, before discovering files or creating the database (no
-    network, nothing on disk)."""
-    import pytest
-    from ngramprep.ngram_acquire.core import download_and_ingest_to_rocksdb
-    with pytest.raises(ValueError, match="1-grams"):
-        download_and_ingest_to_rocksdb(ngram_size=1, repo_release_id="20200217", repo_corpus_id="eng",
-                                       db_path_stub=str(tmp_path), combined_multigrams={"human being"})
-    with pytest.raises(ValueError, match="two or more words"):
-        download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng",
-                                       db_path_stub=str(tmp_path), combined_multigrams={"human-being"})
-    with pytest.raises(ValueError, match="3 words, which cannot occur in a 2-gram"):
-        download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng",
-                                       db_path_stub=str(tmp_path), combined_multigrams={"new york city", "new york"})
-    with pytest.raises(ValueError, match="3 words, which cannot occur in a 2-gram"):
-        download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng",
-                                       db_path_stub=str(tmp_path), combined_multigrams_case={"New York City"})
-    assert not list(tmp_path.iterdir())
-
-
 def test_progress_is_republished_while_files_are_still_being_read(monkeypatch, tmp_path, fake_store):
     """A wave of large files can take minutes with none finishing. The parent
     republishes the progress document meanwhile, so what the workers report

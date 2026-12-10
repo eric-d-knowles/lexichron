@@ -16,15 +16,13 @@ import requests
 import urllib3.exceptions
 
 from ngramprep.ngram_acquire.io.download import stream_download_with_retries
-from ngramprep.ngram_acquire.io.parse import parse_line_checked, prepare_multigrams
+from ngramprep.ngram_acquire.io.parse import parse_line_checked
 from ngramprep.ngram_acquire.spool import CheckedChunkWriter, CheckedSstChunkWriter
 
 try:                                   # compiled fast path (see io/parse_cy.pyx)
-    from ngramprep.ngram_acquire.io.parse_cy import (FALLBACK as _FALLBACK, multigram_tables as _multigram_tables,
-                                                     parse_packed as _parse_packed)
+    from ngramprep.ngram_acquire.io.parse_cy import FALLBACK as _FALLBACK, parse_packed as _parse_packed
 except ImportError:                    # pragma: no cover - built without the extension
     _parse_packed = None
-    _multigram_tables = None
     _FALLBACK = object()
 
 _FAST_MODES = {"all": 0, "tagged": 1, "untagged": 2}
@@ -105,8 +103,6 @@ def process_and_ingest_file(
     log_file_path: Optional[str] = None,
     *,
     session: Optional[requests.Session] = None,
-    combined_multigrams: Optional[set] = None,
-    combined_multigrams_case: Optional[set] = None,
     max_attempts: int = 3,
     spool_dir: Optional[str] = None,
     chunk_entries: int = DEFAULT_CHUNK_ENTRIES,
@@ -138,9 +134,6 @@ def process_and_ingest_file(
         filter_pred: Optional predicate to filter ngrams by text
         log_file_path: Optional path to log file for worker output
         session: Optional requests.Session for connection pooling
-        combined_multigrams: Optional word sequences to combine (matched whatever
-            their capitalization), or a prepared Multigrams
-        combined_multigrams_case: Sequences that must match as written
         max_attempts: How many times to attempt the whole download-and-parse
             of this file. A connection dropped part-way through a stream is
             retried from the beginning, discarding partial results (including
@@ -213,14 +206,10 @@ def process_and_ingest_file(
     file_tag = f"{worker_id:05d}_{filename}"
 
     # Use the compiled parser when the filter is one it knows; it hands
-    # anything unusual back to parse_line. The sequences to combine are
-    # normalized once here (the entry point did it already; this is idempotent).
-    combined_multigrams = prepare_multigrams(combined_multigrams, exact=combined_multigrams_case)
+    # anything unusual back to parse_line.
     fast_mode = _FAST_MODES.get(getattr(filter_pred, "ngram_type", None))
     fast = _parse_packed is not None and fast_mode is not None
     fast_suffixes = tuple(s.encode("ascii") for s in getattr(filter_pred, "suffixes", ())) if fast else ()
-    fast_folded, fast_exact, fast_firsts, fast_words = _multigram_tables(combined_multigrams) if fast \
-        else (None, None, None, 0)
     # Tell the parent (which reports progress) that a worker has this file.
     started_path = os.path.join(spool_root, f"{file_tag}.started")
     _report(started_path, 0, None)
@@ -265,8 +254,7 @@ def process_and_ingest_file(
                                 continue
                             lines_processed += 1
                             if fast:
-                                hit = _parse_packed(raw, fast_mode, fast_suffixes, fast_folded, fast_exact,
-                                                    fast_firsts, fast_words)
+                                hit = _parse_packed(raw, fast_mode, fast_suffixes)
                                 if hit is not _FALLBACK:
                                     if hit is not None:
                                         writer.add(hit[0], hit[1])
@@ -280,7 +268,6 @@ def process_and_ingest_file(
                                 key, rec, unreadable = parse_line_checked(
                                     raw.decode("utf-8"),
                                     filter_pred=filter_pred,
-                                    combined_multigrams=combined_multigrams,
                                 )
                                 if key and rec:
                                     packed = _pack_record(rec)
@@ -293,8 +280,7 @@ def process_and_ingest_file(
                                 key = packed = None
                                 problem = f"{type(exc).__name__}: {exc}"
                             if packed:
-                                # Repeated keys within a chunk (e.g. tagged
-                                # variants of a combined multigram) are summed
+                                # A key that repeats within a chunk is summed
                                 # by the writer; across chunks, by the DB.
                                 # Outside the try: an error from the writer is
                                 # the shard's, not this line's.

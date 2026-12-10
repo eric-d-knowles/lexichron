@@ -31,14 +31,14 @@ def test_scan_finds_corpora_and_their_state(tmp_path):
     us = found[1]
     assert us.dir == a and us.settings == a / "lexichron.yaml" and us.database and us.pivoted
     assert us.searches == 2 and us.ensembles == 1
-    assert us.state == "acquired · filtered · 2 searches · 1 ensemble"
+    assert us.state == "acquired · prepared · 2 searches · 1 ensemble"
     one = found[0]
     assert one.dir == b and one.settings is None and one.database and not one.pivoted
-    assert one.state == "acquired · not filtered: no vocabulary yet"
+    assert one.state == "acquired · not prepared: no vocabulary yet"
     # the 1-grams are filtered into a processed database and the vocabulary, never a pivoted one
     (b / "1grams_processed.db").mkdir(); (b / "1grams_processed.db" / "CURRENT").write_text("x")
     one = corpus_info(root, "20200217", "eng", 1)
-    assert one.processed and not one.pivoted and one.state == "acquired · filtered: the vocabulary is built"
+    assert one.processed and not one.pivoted and one.state == "acquired · prepared: the vocabulary is built"
     assert stage_prerequisites(one)["tune"] is not None           # models are still not trained on 1-grams
     assert scan_corpora(tmp_path / "nowhere") == []
 
@@ -48,11 +48,11 @@ def test_prerequisites_follow_the_state(tmp_path):
     fresh = corpus_info(root, "20200217", "ger", 3)
     assert not fresh.dir.exists() and fresh.state == "new: nothing acquired yet"
     pre = stage_prerequisites(fresh)
-    assert pre["acquire"] is None and "Acquire first" in pre["filter"] and "Filter first" in pre["tune"] == pre["train"]
+    assert pre["acquire"] is None and "Acquire first" in pre["prepare"] and "Prepare first" in pre["tune"] == pre["train"]
     assert "Train first" in pre["measure"]
     _corpus(root, "ger", 3, db=True)
     pre = stage_prerequisites(corpus_info(root, "20200217", "ger", 3))
-    assert pre["filter"] is None and pre["tune"] is not None
+    assert pre["prepare"] is None and pre["tune"] is not None
     _corpus(root, "ger", 3, pivoted=True)
     pre = stage_prerequisites(corpus_info(root, "20200217", "ger", 3))
     assert all(v is None for k, v in pre.items() if k != "measure") and "Train first" in pre["measure"]
@@ -68,19 +68,18 @@ def test_corpus_layout_is_where_every_stage_looks(tmp_path, monkeypatch):
     engines build for themselves."""
     from lexichron.corpora import corpus_layout
     from ngramprep.ngram_acquire.db.build_path import build_db_path
-    from ngramprep.ngram_filter.pipeline.orchestrator import derive_paths
+    from corpus_paths import derive_paths
     five = corpus_layout(tmp_path, 5, "20200217", "eng-us")
     d = tmp_path / "20200217" / "eng-us" / "5gram_files"
     assert five.dir == d and five.raw_db == d / "5grams.db" == Path(build_db_path(str(tmp_path), 5, "20200217", "eng-us"))
     assert five.processed_db == d / "5grams_processed.db" and five.training_db == d / "5grams_pivoted.db"
-    assert five.tuning == d / "tuning" and five.models == d / "models" and five.tmp_dir == d / "processing_tmp"
-    paths = derive_paths(str(tmp_path), 5, "20200217", "eng-us")
-    assert (five.raw_db, five.processed_db, five.training_db, five.vocabulary, five.tmp_dir) == \
-        (paths["src_db"], paths["dst_db"], paths["pivoted_db"], paths["whitelist"], paths["tmp_dir"])
-    # n-grams are filtered against the unigrams' vocabulary; the unigrams' own is the same file
+    assert five.tuning == d / "tuning" and five.models == d / "models"
+    assert five.raw_db == d / "5grams.db" and five.vocabulary == d / "5grams_processed.db" / "vocabulary.txt"
+    # n-grams are held to the prepared unigrams, which are the vocabulary; its list is a file inside it
     one = corpus_layout(tmp_path, 1, "20200217", "eng-us")
+    assert five.vocabulary_db == one.vocabulary_db == one.processed_db
     assert five.shared_vocabulary == one.vocabulary == one.shared_vocabulary
-    assert one.vocabulary == tmp_path / "20200217" / "eng-us" / "1gram_files" / "1grams_processed.db" / "whitelist.txt"
+    assert one.vocabulary == tmp_path / "20200217" / "eng-us" / "1gram_files" / "1grams_processed.db" / "vocabulary.txt"
     # the stub may name an environment variable, expanded where the stage runs
     monkeypatch.setenv("LEXI_ROOT", str(tmp_path))
     assert corpus_layout("$LEXI_ROOT", 5, "20200217", "eng-us").dir == d
@@ -99,21 +98,21 @@ def test_the_state_says_when_the_vocabulary_a_filter_run_would_use_is_missing(tm
     five = corpus_layout(tmp_path, 5, "20200217", "eng")
     db(five.raw_db)
     info = corpus_info(tmp_path, "20200217", "eng", 5)
-    assert not info.vocabulary and stage_prerequisites(info)["filter"] is None
-    assert info.state == ("acquired · not filtered (no unigram vocabulary yet: filter this corpus's 1-grams "
-                          "first, or filter these with No vocabulary)")
+    assert not info.vocabulary and stage_prerequisites(info)["prepare"] is None
+    assert info.state == ("acquired · not prepared (no unigram vocabulary yet: prepare this corpus's 1-grams "
+                          "first, or prepare these with No vocabulary)")
     five.shared_vocabulary.parent.mkdir(parents=True)
     five.shared_vocabulary.write_text("word\t1\n")
-    assert corpus_info(tmp_path, "20200217", "eng", 5).state == "acquired · not filtered"
+    assert corpus_info(tmp_path, "20200217", "eng", 5).state == "acquired · not prepared"
     # unigrams need no vocabulary, and a filtered corpus has nothing to be told
     one = corpus_layout(tmp_path, 1, "20200217", "ger")
     db(one.raw_db)
-    assert corpus_info(tmp_path, "20200217", "ger", 1).state == "acquired · not filtered: no vocabulary yet"
+    assert corpus_info(tmp_path, "20200217", "ger", 1).state == "acquired · not prepared: no vocabulary yet"
     two = corpus_layout(tmp_path, 2, "20200217", "ger")
     db(two.raw_db); db(two.training_db)
-    assert corpus_info(tmp_path, "20200217", "ger", 2).state == "acquired · filtered"
+    assert corpus_info(tmp_path, "20200217", "ger", 2).state == "acquired · prepared"
     # a Davies corpus's sentences, likewise
     text = corpus_layout(tmp_path, None, None, "coha", source="davies")
     db(text.raw_db)
-    assert "no token vocabulary yet: filter the tokens first" in \
+    assert "no token vocabulary yet: prepare the tokens first" in \
         corpus_info(tmp_path, None, "coha", None, source="davies").state

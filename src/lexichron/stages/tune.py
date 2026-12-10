@@ -100,7 +100,7 @@ def tune_models(
         years: The study period, [first, last]: sampled years are drawn from it
         sample_years: The years to train on, given explicitly; adjacent pairs
             (1970, 1971, ...) let adjacent-year stability be measured. In a
-            database filtered into year bins these are bins' first years,
+            database prepared with year bins these are bins' first years,
             and two bins in a row (1965, 1970) are an adjacent pair
         year_pairs: Without sample_years, this many adjacent pairs spread
             evenly over the study period (4 -> 8 years)
@@ -154,15 +154,15 @@ def tune_models(
             A Davies corpus has no ngram_size or repo_release_id (pass None).
         unit: For a Davies corpus, ``sentences``: models are trained on its
             running text (its tokens exist to give the vocabulary).
-        treatment: The named version of the filtered corpus to tune on (see the
-            filter stage): its pivoted database is read, and the search is
+        treatment: The named version of the prepared corpus to tune on (see the
+            Prepare stage): its pivoted database is read, and the search is
             written under ``treatments/<treatment>/tuning/``. None: the
             corpus directory's own.
     """
     layout = training_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source, unit, treatment)
     db_path = layout.training_db
     if not db_path.is_dir():
-        raise FileNotFoundError(f"pivoted database not found: {db_path} (run the filter stage first)")
+        raise FileNotFoundError(f"pivoted database not found: {db_path} (run the Prepare stage first)")
     if unk_mode not in UNK_MODES:
         raise ValueError(f"unk_mode must be one of {UNK_MODES}")
     if seeds < 1:
@@ -170,7 +170,7 @@ def tune_models(
     grid = Grid.from_settings({"vector_size": vector_size, "window": window, "min_count": min_count,
                                "epochs": epochs, "approach": approach, "weight_by": weight_by})
     cells = grid.cells()
-    # a database filtered with year bins holds each bin under its first year:
+    # a database prepared with year bins holds each bin under its first year:
     # sample bins, and call two bins in a row adjacent
     step, _ = study_years(str(db_path), int(years[0]), int(years[1]))
     sampled = list(sample_years) if sample_years else sample_years_in(years, year_pairs, step)
@@ -218,8 +218,8 @@ def tune_models(
         # four models with every thread it has rather than four each
         return max(per_model, total_cpus // max(1, min(n_models, parallel)))
 
-    whitelist = layout.shared_vocabulary
-    vocab_words = _read_vocabulary(whitelist) if Path(whitelist).is_file() else []
+    vocab_file = layout.shared_vocabulary
+    vocab_words = _read_vocabulary(vocab_file) if Path(vocab_file).is_file() else []
     sim_sets = _similarity_sets(similarity_dataset)
     ana_set = analogy_dataset or benchmarks.bundled_dataset("questions-words.txt")
     if not sim_sets:
@@ -246,7 +246,7 @@ def tune_models(
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / f"tune_{datetime.now():%Y%m%d_%H%M%S}{'_' + task.suffix if task else ''}.log"
     _setup_log(log_file)
-    inputs: Dict[str, Any] = {"source": str(db_path), "vocabulary": str(whitelist) if vocab_words else None}
+    inputs: Dict[str, Any] = {"source": str(db_path), "vocabulary": str(vocab_file) if vocab_words else None}
     for label, path in sim_sets.items():
         inputs[f"{label}_dataset"] = path
     if ana_set:
@@ -561,11 +561,11 @@ def plan_models(cells: Sequence[Cell], years: Sequence[int], seeds: int, split_h
 def sample_years_in(years: Tuple[int, int], pairs: int, step: int = 1) -> List[int]:
     """``pairs`` adjacent year pairs spread evenly over [first, last]:
     (1968, 2019, 4) -> 1968, 1969, 1984, 1985, 2001, 2002, 2018, 2019.
-    With ``step`` > 1 (a database filtered into bins of that many years,
+    With ``step`` > 1 (a database prepared with bins of that many years,
     each held under its first year) the pairs are of adjacent bins and the
     period starts at the bin holding ``first``: (1968, 2009, 3, step=5) ->
     1965, 1970, 1985, 1990, 2000, 2005."""
-    from ngramprep.ngram_filter.year_binning import get_bin_start
+    from ngramprep.ngram_prepare.year_binning import get_bin_start
     first, last = int(years[0]), int(years[1])
     if last < first:
         raise ValueError("years must be [first, last] with first <= last")

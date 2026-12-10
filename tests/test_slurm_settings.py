@@ -72,8 +72,8 @@ def test_a_davies_corpus_has_its_own_smaller_defaults(state):
     values, sources = resolve("acquire", None, {}, source="davies", unit="tokens")
     assert values == {"cpus": 20, "mem": "12G", "time": "01:00:00"}
     assert sources["cpus"] == "lexichron's default for acquire, Davies tokens"
-    assert resolve("filter", None, {}, source="davies", unit="tokens")[0]["mem"] == "8G"
-    assert resolve("filter", None, {}, source="davies", unit="sentences")[0] == \
+    assert resolve("prepare", None, {}, source="davies", unit="tokens")[0]["mem"] == "8G"
+    assert resolve("prepare", None, {}, source="davies", unit="sentences")[0] == \
         {"cpus": 20, "mem": "16G", "time": "00:30:00"}
     train, _ = resolve("train", None, {}, source="davies")
     assert train["cpus"] == 32 and train["jobs"] == 3 and train["time"] == "12:00:00"
@@ -81,15 +81,15 @@ def test_a_davies_corpus_has_its_own_smaller_defaults(state):
     assert resolve("acquire", {"acquire": {"cpus": 8}}, {}, source="davies", unit="sentences")[0]["cpus"] == 8
     assert resolve("acquire", None, {})[0]["cpus"] == 40
     # the defaults fit the memory estimate for a Davies corpus
-    for stage, unit in (("acquire", "tokens"), ("filter", "tokens"), ("filter", "sentences"), ("tune", "sentences"),
+    for stage, unit in (("acquire", "tokens"), ("prepare", "tokens"), ("prepare", "sentences"), ("tune", "sentences"),
                         ("train", "sentences")):
         slurm, _ = resolve(stage, None, {}, source="davies", unit=unit)
         est = memory_estimate(stage, {"source": "davies", "unit": unit}, slurm)
         assert est.fits, (stage, unit, est.describe())
     assert "20 archives, so CPUs past 20 sit idle" in guidance("acquire", "davies", "tokens", archives=20)
     assert "raise the time, not the CPUs" in guidance("acquire", "davies", "sentences")
-    assert guidance("filter", "davies", "tokens") != guidance("filter", "davies", "sentences")
+    assert guidance("prepare", "davies", "tokens") != guidance("prepare", "davies", "sentences")
     # no ceiling is claimed for acquisition: it goes on gaining from workers past the default
     said = guidance("acquire")
     assert said.startswith("Sizing: more workers finish sooner") and "little" not in said and "hours" not in said
-    assert "0.9G a worker" in guidance("filter") and "hours" not in guidance("filter")     # nor for the filter
+    assert "0.9G a worker" in guidance("prepare") and "hours" not in guidance("prepare")     # nor for Prepare

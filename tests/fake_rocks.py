@@ -64,6 +64,9 @@ class _Batch:
         for k, v in items:
             self.ops.append(("merge", bytes(k), bytes(v)))
 
+    def delete(self, k):
+        self.ops.append(("delete", bytes(k), None))
+
 
 class DB:
     def __init__(self, path):
@@ -77,7 +80,9 @@ class DB:
 
     def _apply(self, op, k, v):
         self.pending += 1
-        if op == "put" or k not in self.data:
+        if op == "delete":
+            self.data.pop(k, None)
+        elif op == "put" or k not in self.data:
             self.data[k] = v
         else:
             self.data[k] = merge_packed_records(self.data[k], v)
@@ -88,6 +93,9 @@ class DB:
 
     def get(self, k):
         return self.data.get(bytes(k))
+
+    def delete(self, k):
+        self.data.pop(bytes(k), None)
 
     def write_batch(self, disable_wal=False, sync=False):
         return _Batch(self)

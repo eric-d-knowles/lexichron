@@ -1,13 +1,13 @@
 # lexichron settings for a Davies corpus (COHA): one file per database.
 #
 # A Davies corpus is read twice, as Google's files come twice:
-#   unit: tokens      its single tokens; filtering them builds the vocabulary  (do this first)
-#   unit: sentences   its running text; filtered against that vocabulary, then tuned and trained on
+#   unit: tokens      its single tokens; preparing them makes the vocabulary  (do this first)
+#   unit: sentences   its running text; held to that vocabulary, then tuned and trained on
 # Keep one copy of this file in <db_path_stub>/coha/token_files/ and one in
 # <db_path_stub>/coha/sentence_files/, differing in `unit`. The UI's New corpus
 # dialog writes them for you.
 #
-#   lexichron acquire lexichron.yaml      lexichron filter lexichron.yaml
+#   lexichron acquire lexichron.yaml      lexichron prepare lexichron.yaml
 #   lexichron tune lexichron.yaml         (sentences only; then train, measure)
 
 corpus:
@@ -23,10 +23,12 @@ acquire:
   # workers: 20
   # overwrite_db: false        # true = delete the raw database first; false resumes
 
-filter:
-  # The filter stage's settings are the n-gram filter's (see lexichron.yaml in this folder).
+prepare:
+  # The Prepare stage's settings are the same as for n-grams (see lexichron.yaml in this folder).
   # For the tokens: the vocabulary.
-  output_vocabulary_top_n: 30000
-  # output_vocabulary_year_range: [1900, 2009]   # keep only tokens present in every year of the range
-  # For the sentences: decades are a sensible unit of time for COHA.
+  vocabulary_size: 30000
+  # vocabulary_year_range: [1900, 2009]   # count only tokens present in every year of the range
+  # For the sentences: word sequences that become one token.
+  # combine: [working class]
+  # For both: decades are a sensible unit of time for COHA.
   # bin_size: 10

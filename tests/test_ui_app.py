@@ -291,11 +291,11 @@ def test_run_whose_job_left_the_queue_is_stopped(tmp_path):
 def test_stage_selector_switches_form_and_keeps_other_sections(tmp_path):
     proj = tmp_path / "lexichron.yaml"
     proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 1\n  db_path_stub: {tmp_path}\n"
-                    "acquire:\n  workers: 4\nfilter:\n  min_len: 4\n")
-    db = tmp_path / "20200217" / "eng" / "1gram_files" / "1grams.db"       # acquired: Filter's button is live
+                    "acquire:\n  workers: 4\nprepare:\n  min_len: 4\n")
+    db = tmp_path / "20200217" / "eng" / "1gram_files" / "1grams.db"       # acquired: Prepare's button is live
     db.mkdir(parents=True); (db / "CURRENT").write_text("x")
-    # ... and filtered without a treatment, as from the command line: the UI works on it as it is
-    # (on a raw corpus Filter would first ask for a treatment; see test_corpus_picker.py)
+    # ... and prepared without a treatment, as from the command line: the UI works on it as it is
+    # (on a raw corpus Prepare would first ask for a treatment; see test_corpus_picker.py)
     done = db.parent / "1grams_processed.db"
     done.mkdir(); (done / "CURRENT").write_text("x")
 
@@ -307,18 +307,18 @@ def test_stage_selector_switches_form_and_keeps_other_sections(tmp_path):
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert app.stage == "acquire"
-            assert app.query_one("#stage-acquire").display and not app.query_one("#stage-filter").display
+            assert app.query_one("#stage-acquire").display and not app.query_one("#stage-prepare").display
             assert "download_and_ingest_to_rocksdb(" in str(app.query_one("#call").content)
             from textual.widgets import Button
             assert app.query_one("#stage-btn-acquire", Button).variant == "primary"
-            await pilot.click("#stage-btn-filter")
+            await pilot.click("#stage-btn-prepare")
             await pilot.pause()
-            assert app.stage == "filter"
-            assert app.query_one("#stage-btn-filter", Button).variant == "primary"
+            assert app.stage == "prepare"
+            assert app.query_one("#stage-btn-prepare", Button).variant == "primary"
             assert app.query_one("#stage-btn-acquire", Button).variant == "default"
-            assert app.query_one("#stage-filter").display and not app.query_one("#stage-acquire").display
+            assert app.query_one("#stage-prepare").display and not app.query_one("#stage-acquire").display
             call = str(app.query_one("#call").content)
-            assert "filter_ngrams(" in call and "min_len=4" in call and "ngram_size=1" in call
+            assert "prepare_ngrams(" in call and "min_len=4" in call and "ngram_size=1" in call
             assert app.project_path == proj          # explicitly opened file stays the target
             app.action_save()
             await pilot.pause()
@@ -326,7 +326,7 @@ def test_stage_selector_switches_form_and_keeps_other_sections(tmp_path):
         import yaml
         saved = yaml.safe_load(proj.read_text())
         # both stages' settings survive a save made while the other stage is shown
-        assert saved["acquire"]["workers"] == 4 and saved["filter"]["min_len"] == 4
+        assert saved["acquire"]["workers"] == 4 and saved["prepare"]["min_len"] == 4
         assert saved["corpus"]["ngram_size"] == 1
 
     asyncio.run(scenario())
@@ -385,7 +385,7 @@ def test_inspect_tab_lists_databases_and_shows_records(tmp_path, monkeypatch):
     corpus.mkdir(parents=True)
     proj = corpus / "lexichron.yaml"
     proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 5\n  db_path_stub: {tmp_path / 'corp'}\n"
-                    "filter: {}\n")
+                    "prepare: {}\n")
     db = fake_rocks.open(str(corpus / "5grams_pivoted.db"), mode="rw", create_if_missing=True)
     with db.write_batch() as wb:
         for year, ng, count in ((1990, b"cat run", 5), (2011, b"nuclear <UNK>", 9), (2011, b"nuclear power", 4)):
@@ -393,7 +393,7 @@ def test_inspect_tab_lists_databases_and_shows_records(tmp_path, monkeypatch):
     (corpus / "5grams_pivoted.db" / "CURRENT").write_text("MANIFEST-000001\n")
 
     async def scenario():
-        app = LexichronApp(str(proj), "filter")
+        app = LexichronApp(str(proj), "prepare")
         async with app.run_test(size=(140, 50)) as pilot:
             await pilot.pause()
             sel = app.query_one("#inspect-db", Select)
@@ -438,14 +438,14 @@ def test_inspect_tab_shows_provenance_and_year_series(tmp_path, monkeypatch):
     corpus.mkdir(parents=True)
     proj = corpus / "lexichron.yaml"
     proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 1\n  db_path_stub: {tmp_path / 'corp'}\n"
-                    "filter: {}\n")
+                    "prepare: {}\n")
     db_dir = corpus / "1grams_processed.db"
     db = fake_rocks.open(str(db_dir), mode="rw", create_if_missing=True)
     with db.write_batch() as wb:
         wb.put(b"apple", struct.pack("<QQQ", 1990, 5, 2) + struct.pack("<QQQ", 2000, 7, 3))
     db.compact_all()
     (db_dir / "CURRENT").write_text("MANIFEST-000001\n")
-    doc = {"stage": "filter", "state": "done", "db_path": str(db_dir), "files_total": 8, "hostname": "n1",
+    doc = {"stage": "prepare", "state": "done", "db_path": str(db_dir), "files_total": 8, "hostname": "n1",
            "started": "2026-10-14T00:00:00+00:00", "finished": "2026-10-14T00:05:00+00:00",
            "counters": {"scanned": 8, "kept": 5, "produced": 5, "inserted": 5, "tokens": 8},
            "database": {"records": 1, "bytes": 100, "compacted": True},
@@ -453,11 +453,11 @@ def test_inspect_tab_shows_provenance_and_year_series(tmp_path, monkeypatch):
     # a list setting, long enough to be cut short in the summary: square brackets, one of them unclosed.
     # Shown as markup, that was an error that took the screen down.
     settings = {"ngram_size": 1, "mode": "restart",
-                "always_include": ["artificial intelligence", "human being", "a . i . => A.I.", "human beings"]}
-    provenance.write_provenance(db_dir, provenance.build_record("filter", settings, doc))
+                "keep": ["artificial intelligence", "human being", "a . i . => A.I.", "human beings"]}
+    provenance.write_provenance(db_dir, provenance.build_record("prepare", settings, doc))
 
     async def scenario():
-        app = LexichronApp(str(proj), "filter")
+        app = LexichronApp(str(proj), "prepare")
         async with app.run_test(size=(140, 50)) as pilot:
             await pilot.pause()
             app.query_one("#inspect-path", Input).value = str(db_dir)
@@ -467,8 +467,8 @@ def test_inspect_tab_shows_provenance_and_year_series(tmp_path, monkeypatch):
             box = app.query_one("#inspect-provenance-box", Collapsible)
             assert box.display
             text = str(app.query_one("#inspect-provenance", Static).content)
-            assert "Made by lexichron" in text and "stage filter" in text and "8 scanned, 5 kept" in text
-            assert 'always_include=["artificial intelligence"' in text       # as it is, brackets and all
+            assert "Made by lexichron" in text and "stage prepare" in text and "8 scanned, 5 kept" in text
+            assert 'keep=["artificial intelligence"' in text       # as it is, brackets and all
             table = app.query_one("#inspect-table", DataTable)
             assert table.row_count == 1
             # selecting the row shows its year series
@@ -614,7 +614,7 @@ def test_tune_inspect_shows_the_search_scores(tmp_path):
             app.query_one("#search-spreads").value = True
             await pilot.pause()
             # the other stages keep the record inspector
-            app.select_stage("filter")
+            app.select_stage("prepare")
             await pilot.pause()
             assert app.query_one("#inspect-generic").display and not app.query_one("#inspect-search").display
         _assert_clean(app)
@@ -635,11 +635,11 @@ def test_run_asks_before_deleting_earlier_output(tmp_path, monkeypatch):
     (db / "000001.sst").write_bytes(b"x" * 4000); (db / "CURRENT").write_text("MANIFEST\n")
     proj = tmp_path / "project.yaml"
     proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng-us\n  ngram_size: 5\n  db_path_stub: {stub}\n"
-                    "filter:\n  mode: restart\n")
+                    "prepare:\n  mode: restart\n")
     started = []
 
     async def scenario():
-        app = LexichronApp(proj, stage="filter")
+        app = LexichronApp(proj, stage="prepare")
         monkeypatch.setattr(app, "_run_stage", lambda log, project, assume_yes=False: started.append(assume_yes))
         async with app.run_test(size=(140, 50)) as pilot:
             await pilot.pause()
@@ -650,7 +650,7 @@ def test_run_asks_before_deleting_earlier_output(tmp_path, monkeypatch):
             dialog = app.screen
             assert isinstance(dialog, ConfirmOverwrite)
             body = str(dialog.query_one("#confirm-body", Static).content)
-            assert "filter.mode = restart" in body and "5grams_pivoted.db" in body and "4.0 KB in 2 files" in body
+            assert "prepare.mode = restart" in body and "5grams_pivoted.db" in body and "4.0 KB in 2 files" in body
             assert str(dialog.query_one("#confirm-go", Button).label) == "Delete 4.0 KB and start over"
             await pilot.click("#confirm-keep")
             await pilot.pause()
@@ -663,7 +663,7 @@ def test_run_asks_before_deleting_earlier_output(tmp_path, monkeypatch):
             await pilot.pause()
             assert started == [True]
             # in resume mode there is no dialog and no --yes
-            app.query_one("#f-filter-mode", Select).value = "resume"
+            app.query_one("#f-prepare-mode", Select).value = "resume"
             await pilot.pause()
             app._run_pressed()
             await app.workers.wait_for_complete()
@@ -966,7 +966,7 @@ def test_save_asks_before_replacing_a_file_this_session_did_not_open(tmp_path):
     other = tmp_path / "20200217" / "eng" / "2gram_files" / "lexichron.yaml"
     other.parent.mkdir(parents=True)
     original = (f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 2\n  db_path_stub: {tmp_path}\n"
-                "filter:\n  min_len: 9\ntune:\n  name: precious\n")
+                "prepare:\n  min_len: 9\ntune:\n  name: precious\n")
     other.write_text(original)
 
     async def scenario():
@@ -1027,7 +1027,7 @@ def test_submit_tab_says_what_a_job_would_run(tmp_path, monkeypatch):
 
 
 def test_jobs_field_appears_only_for_stages_that_split_over_an_array(tmp_path):
-    """Acquire and filter write one database and run as one job, so the Jobs
+    """Acquire and prepare write one database and run as one job, so the Jobs
     row would be a no-op there; it is shown for tune and train."""
     proj = tmp_path / "lexichron.yaml"
     proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 1\n  db_path_stub: {tmp_path}\n")
@@ -1037,11 +1037,11 @@ def test_jobs_field_appears_only_for_stages_that_split_over_an_array(tmp_path):
         async with app.run_test(size=(140, 50)) as pilot:
             await pilot.pause()
             shown = {}
-            for stage in ("acquire", "filter", "tune", "train", "measure"):
+            for stage in ("acquire", "prepare", "tune", "train", "measure"):
                 app.select_stage(stage)
                 await pilot.pause()
                 shown[stage] = (app.query_one("#row-slurm-jobs").display, app.query_one("#help-slurm-jobs").display)
-            assert shown == {"acquire": (False, False), "filter": (False, False),
+            assert shown == {"acquire": (False, False), "prepare": (False, False),
                              "tune": (True, True), "train": (True, True), "measure": (True, True)}
             assert app.query_one("#row-slurm-cpus").display                   # the other resources stay
         _assert_clean(app)
@@ -1124,7 +1124,7 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
     root = tmp_path / "corpora"
     one = _corpus_dir(root, "eng", 1, db=True, settings=(
         f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 1\n  db_path_stub: {root}\n"
-        "filter:\n  min_len: 9\nslurm:\n  account: proj_x\n"))
+        "prepare:\n  min_len: 9\nslurm:\n  account: proj_x\n"))
     five = _corpus_dir(root, "eng-us", 5, db=True, pivoted=True)
 
     async def scenario():
@@ -1133,7 +1133,7 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             await pilot.pause()
             await app.workers.wait_for_complete()
             assert "No corpus chosen" in notice(app)
-            assert not app.query_one("#stage-btn-filter", Button).disabled      # nothing chosen: nothing greyed
+            assert not app.query_one("#stage-btn-prepare", Button).disabled      # nothing chosen: nothing greyed
             app.query_one("#corpus-root", Input).value = str(root)
             await pilot.pause()
             assert options(app, "corpus") == ["eng", "eng-us"]
@@ -1142,14 +1142,14 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             await app.workers.wait_for_complete()
             await pilot.pause()
             assert app.project_path == one / "lexichron.yaml" and one / "lexichron.yaml" in app._known_settings
-            assert app.query_one("#f-filter-min_len", Input).value == "9"         # the file's settings are on the form
+            assert app.query_one("#f-prepare-min_len", Input).value == "9"         # the file's settings are on the form
             assert app.query_one("#f-corpus-name").value == "eng"
             assert app.query_one("#f-slurm-account", Input).value == "proj_x"
             assert options(app, "treatment") == ["raw corpus", "New treatment…"]
-            assert notice(app) == "Filter asks for a treatment's name"
+            assert notice(app) == "Prepare asks for a treatment's name"
             assert "Corpus: eng · 20200217 · 1-grams" in str(app.query_one("#corpus-line", Static).content)
-            assert not app.query_one("#stage-btn-filter", Button).disabled
-            assert app.query_one("#stage-btn-tune", Button).disabled and "Filter first" in app.query_one("#stage-btn-tune", Button).tooltip
+            assert not app.query_one("#stage-btn-prepare", Button).disabled
+            assert app.query_one("#stage-btn-tune", Button).disabled and "run Prepare first" in app.query_one("#stage-btn-tune", Button).tooltip
             # the other corpus has no settings file: a fresh form with its identity, every stage live
             pick(app, five)
             await pilot.pause()
@@ -1157,9 +1157,9 @@ def test_corpus_bar_lists_the_root_and_opens_a_corpus_with_its_settings(tmp_path
             await pilot.pause()
             assert app.project_path == five / "lexichron.yaml" and not (five / "lexichron.yaml").exists()
             assert app.query_one("#f-corpus-name").value == "eng-us" and app.query_one("#f-corpus-ngram_size").value == "5"
-            assert app.query_one("#f-filter-min_len", Input).value == "3"          # back to the default: nothing carried over
+            assert app.query_one("#f-prepare-min_len", Input).value == "3"          # back to the default: nothing carried over
             assert not app.query_one("#stage-btn-tune", Button).disabled and not app.query_one("#stage-btn-train", Button).disabled
-            assert options(app, "treatment")[0] == "(unnamed) · filtered" and notice(app) == ""
+            assert options(app, "treatment")[0] == "(unnamed) · prepared" and notice(app) == ""
         _assert_clean(app)
 
     asyncio.run(scenario())
@@ -1192,7 +1192,7 @@ def test_new_corpus_dialog_starts_at_acquire(tmp_path):
             assert app.stage == "acquire"                                         # the stage that creates it
             assert app.config["corpus"] == {"db_path_stub": str(root), "release": "20200217", "name": "ger", "ngram_size": 3}
             assert app.project_path == root / "20200217" / "ger" / "3gram_files" / "lexichron.yaml"
-            assert app.query_one("#stage-btn-filter", Button).disabled and app.query_one("#stage-btn-train", Button).disabled
+            assert app.query_one("#stage-btn-prepare", Button).disabled and app.query_one("#stage-btn-train", Button).disabled
             assert notice(app) == "Nothing acquired yet: run Acquire"
             # it is in the list as the current corpus, though nothing is on disk yet
             assert shown(app) == {"corpus": "ger", "release": "20200217", "size": "3-grams", "treatment": ".raw"}
@@ -1281,16 +1281,28 @@ def test_table_cells_align_negative_numbers_with_positive_ones():
     assert _aligned("-", 4) == "-   "                     # a bare dash is a label
 
 
+def _prepared_corpus(root, n, settings=""):
+    """A corpus prepared without a treatment, as from the command line: the
+    UI works on it as it is, and opens its Prepare form."""
+    d = root / "20200217" / "eng" / f"{n}gram_files"
+    for name in (f"{n}grams.db", f"{n}grams_processed.db" if n == 1 else f"{n}grams_pivoted.db"):
+        (d / name).mkdir(parents=True)
+        (d / name / "CURRENT").write_text("x")
+    proj = d / "lexichron.yaml"
+    proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: {n}\n  db_path_stub: {root}\n"
+                    + settings)
+    return proj
+
+
 def test_multigram_editor_fills_the_target_and_writes_entries(tmp_path):
-    """The Combine multigrams setting is a summary with an Edit button; the
-    editor's target box shows the hyphen-joined words until typed in, each
-    row has a Match case switch, and OK gives the two settings lists."""
-    from textual.widgets import Input, Static
+    """Combine sequences, on the Prepare form, is a summary with an Edit
+    button; the editor's target box shows the hyphen-joined words until
+    typed in, and OK gives the setting's list, which a save writes."""
+    import yaml
+    from textual.widgets import Button, Input, Static
     from lexichron.ui.app import MultigramEditor, MultigramField, MultigramRow, multigram_entry
-    proj = tmp_path / "lexichron.yaml"
-    proj.write_text("corpus:\n  release: '20200217'\n  name: eng-us\n  ngram_size: 5\n  db_path_stub: /data/\n"
-                    "acquire:\n  combined_multigrams: ['a . i . => A.I.', working class]\n"
-                    "  combined_multigrams_case: ['US Army']\n")
+    proj = _prepared_corpus(tmp_path / "corpora", 5,
+                            "prepare:\n  combine: ['a . i . => A.I.', working class, US Army]\n")
     assert multigram_entry(["human", "being"], "human-being") == "human being"
     assert multigram_entry(["human", "being"], "") == "human being"
     assert multigram_entry(["human", "-", "being"], "human-being") == "human - being => human-being"
@@ -1298,22 +1310,26 @@ def test_multigram_editor_fills_the_target_and_writes_entries(tmp_path):
     assert multigram_entry(["a", ".", "i", "."], "A-.-I-.") == "a . i ."                 # the default, typed back
 
     async def scenario():
-        app = LexichronApp(str(proj), "acquire")
+        app = LexichronApp(str(proj), "prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await pilot.pause()
-            field = app.query_one("#f-acquire-combined_multigrams", MultigramField)
-            assert field.value == [("a . i . => A.I.", False), ("working class", False), ("US Army", True)]
-            assert field.lists() == (["a . i . => A.I.", "working class"], ["US Army"])
-            assert field.summary().startswith("3 sequences: a . i . -> A.I.; working class -> working-class; US Army")
-            call = str(app.query_one("#call").content)
-            assert "'a . i . => A.I.'" in call and "'working class'" in call and "combined_multigrams_case={'US Army'}" in call
-            # the editor opens on the entries; the target follows the words, hyphenated, until edited
-            app.push_screen(MultigramEditor(field.value))
+            await app.workers.wait_for_complete()
             await pilot.pause()
+            assert app.stage == "prepare"
+            assert not app.query("#stage-acquire MultigramField")       # Acquire takes the data as it comes
+            field = app.query_one("#f-prepare-combine", MultigramField)
+            assert field.value == ["a . i . => A.I.", "working class", "US Army"]
+            assert field.summary() == ("3 sequences: a . i . -> A.I.; working class -> working-class; "
+                                       "US Army -> US-Army")
+            assert "combine=['a . i . => A.I.', 'working class', 'US Army']" in str(app.query_one("#call").content)
+            # the editor opens on the entries; the target follows the words, hyphenated, until edited
+            field.query_one(".mg-edit", Button).press()
+            await pilot.pause()
+            assert isinstance(app.screen, MultigramEditor)
             rows = list(app.screen.query(MultigramRow))
             assert len(rows) == 3 and rows[0].words() == ["a", ".", "i", "."] and rows[0].target() == "A.I."
             assert not rows[0].auto and rows[1].auto and rows[1].target() == "working-class"
-            assert rows[2].match_case() and not rows[1].match_case()
+            assert str(app.screen.query_one(".le-count", Static).content) == "3 sequences"
             words = list(rows[1].query(".mg-word"))
             words[1].value = "Class"
             words[2].value = "Hero"
@@ -1325,11 +1341,13 @@ def test_multigram_editor_fills_the_target_and_writes_entries(tmp_path):
             words[2].value = ""
             await pilot.pause()
             assert rows[1].target() == "working-class-hero"                 # typed targets stay put
+            rows[2].query_one(".mg-remove", Button).press()                 # US Army goes
+            await pilot.pause()
             app.screen._add()
             await pilot.pause()
             rows = list(app.screen.query(MultigramRow))
-            assert len(rows) == 4
-            new_words = list(rows[3].query(".mg-word"))
+            assert len(rows) == 3
+            new_words = list(rows[2].query(".mg-word"))
             new_words[0].value = "A"
             await pilot.pause()
             app.screen._ok()
@@ -1339,94 +1357,118 @@ def test_multigram_editor_fills_the_target_and_writes_entries(tmp_path):
             new_words[2].value = "I"
             new_words[3].value = "."
             await pilot.pause()
-            assert rows[3].target() == "A-.-I-."                                # the hyphen rule, literally
-            rows[3].query_one(".mg-case").value = True
-            await pilot.pause()
+            assert rows[2].target() == "A-.-I-."                                # the hyphen rule, literally
             app.screen._ok()
             await pilot.pause()
             assert not isinstance(app.screen, MultigramEditor)
+            # the field took the result, and the call and the settings file follow
+            result = ["a . i . => A.I.", "working Class => working-class-hero", "A . I ."]
+            assert field.value == result
+            assert field.summary().startswith("3 sequences: a . i . -> A.I.; working Class -> working-class-hero; ")
+            assert f"combine={result!r}" in str(app.query_one("#call").content)
+            app.action_save()
+            await pilot.pause()
+            assert yaml.safe_load(proj.read_text())["prepare"]["combine"] == result
         _assert_clean(app)
 
     asyncio.run(scenario())
 
 
-def test_multigram_field_takes_the_editor_result(tmp_path):
+def test_multigram_field_takes_a_list_and_an_empty_one_is_not_a_setting(tmp_path):
+    import yaml
     from lexichron.ui.app import MultigramField
-    proj = tmp_path / "lexichron.yaml"
-    proj.write_text("corpus:\n  release: '20200217'\n  name: eng-us\n  ngram_size: 5\n  db_path_stub: /data/\n")
+    proj = _prepared_corpus(tmp_path / "corpora", 5)
 
     async def scenario():
-        app = LexichronApp(str(proj), "acquire")
-        async with app.run_test(size=(160, 50)) as pilot:
-            await pilot.pause()
-            field = app.query_one("#f-acquire-combined_multigrams", MultigramField)
-            assert field.value == [] and field.summary() == "(none)"
-            field.set_value(["human being", "a . i . => A.I."], ["AI Lab"])
-            field.post_message(MultigramField.Changed(field))
-            await pilot.pause()
-            call = str(app.query_one("#call").content)
-            assert "combined_multigrams={" in call and "'human being'" in call and "'a . i . => A.I.'" in call
-            assert "combined_multigrams_case={'AI Lab'}" in call
-            field.set_value([], [])
-            field.post_message(MultigramField.Changed(field))
-            await pilot.pause()
-            assert "combined_multigrams" not in str(app.query_one("#call").content)
-        _assert_clean(app)
-
-    asyncio.run(scenario())
-
-
-def test_always_keep_editor_splits_the_two_lists_and_shows_handed_over_tokens(tmp_path):
-    """The Always keep field is one editor over two settings, always_include
-    and always_include_case, and shows the tokens the acquire run combined."""
-    import json
-    from textual.widgets import Static
-    from lexichron.ui.app import KeepListEditor, KeepListField, KeepRow
-    corpus = tmp_path / "corp" / "20200217" / "eng" / "5gram_files"
-    raw = corpus / "5grams.db"
-    raw.mkdir(parents=True)
-    (raw / "lexichron.json").write_text(json.dumps({"format": 1, "stage": "acquire",
-                                                    "settings": {"combined_multigrams": ["a . i . => A.I."]}}))
-    proj = corpus / "lexichron.yaml"
-    proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng\n  ngram_size: 5\n  db_path_stub: {tmp_path / 'corp'}\n"
-                    "filter:\n  always_include: [he, she]\n  always_include_case: [AI]\n")
-
-    async def scenario():
-        app = LexichronApp(str(proj), "filter")
+        app = LexichronApp(str(proj), "prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await pilot.pause()
             await app.workers.wait_for_complete()
             await pilot.pause()
-            field = app.query_one("#f-filter-always_include", KeepListField)
-            assert field.value == [("he", False), ("she", False), ("AI", True)]
-            assert field.lists() == (["he", "she"], ["AI"])
-            assert field.handed == ["A.I."]
-            assert "3 tokens: he, she, AI (case); plus from Acquire: A.I." in field.summary()
-            call = str(app.query_one("#call").content)
-            assert "always_include=['he', 'she']" in call and "always_include_case=['AI']" in call
-            # the editor: rows for each, with its switch; a space is refused; OK splits the lists again
-            app.push_screen(KeepListEditor(field.value, field.handed))
+            field = app.query_one("#f-prepare-combine", MultigramField)
+            assert field.value == [] and field.summary() == "(none)"
+            field.set_value(["human being", "a . i . => A.I."])
+            field.post_message(MultigramField.Changed(field))
             await pilot.pause()
+            assert field.summary() == "2 sequences: human being -> human-being; a . i . -> A.I."
+            assert "combine=['human being', 'a . i . => A.I.']" in str(app.query_one("#call").content)
+            field.set_value([])
+            field.post_message(MultigramField.Changed(field))
+            await pilot.pause()
+            assert "combine" not in str(app.query_one("#call").content)
+            app.action_save()
+            await pilot.pause()
+            assert "combine" not in yaml.safe_load(proj.read_text())["prepare"]
+        _assert_clean(app)
+
+    asyncio.run(scenario())
+
+
+def test_keep_editor_holds_one_list_of_tokens_as_written(tmp_path):
+    """Keep as written is one list: a token is written the way it should
+    appear in the database, and its capitals say which spellings it matches.
+    The 1-grams hold it, since their database is the vocabulary."""
+    import yaml
+    from textual.widgets import Button, Static
+    from lexichron.ui.app import KeepListEditor, KeepListField, KeepRow
+    proj = _prepared_corpus(tmp_path / "corpora", 1, "prepare:\n  keep: [he, she, AI]\n")
+
+    async def scenario():
+        app = LexichronApp(str(proj), "prepare")
+        async with app.run_test(size=(160, 50)) as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert app.stage == "prepare"
+            field = app.query_one("#f-prepare-keep", KeepListField)
+            assert field.value == ["he", "she", "AI"]
+            assert field.summary() == "3 tokens: he, she, AI"
+            assert "keep=['he', 'she', 'AI']" in str(app.query_one("#call").content)
+            # the editor: a row for each; a space is refused; OK gives the list back
+            field.query_one(".keep-edit", Button).press()
+            await pilot.pause()
+            assert isinstance(app.screen, KeepListEditor)
             rows = list(app.screen.query(KeepRow))
-            assert [r.entry() for r in rows] == [("he", False), ("she", False), ("AI", True)]
-            assert "A.I." in str(app.screen.query_one("#keep-note", Static).content)
+            assert [r.entry() for r in rows] == ["he", "she", "AI"]
+            assert str(app.screen.query_one(".le-count", Static).content) == "3 tokens"
+            assert "Boys keeps that capitalized spelling alone" in str(app.screen.query_one("#keep-note", Static).content)
             rows[1].query_one(".keep-token").value = "working class"
             await pilot.pause()
             app.screen._ok()
             await pilot.pause()
+            assert isinstance(app.screen, KeepListEditor)
             assert "has a space" in str(app.screen.query_one("#keep-error", Static).content)
             rows[1].query_one(".keep-token").value = "working-class"
-            rows[0].query_one(".keep-case").value = True
+            rows[0].query_one(".keep-remove", Button).press()               # he goes
+            await pilot.pause()
+            for token in ("Boys", "AI"):                                    # a new one, and one listed already
+                app.screen._add()
+                await pilot.pause()
+                list(app.screen.query(KeepRow))[-1].query_one(".keep-token").value = token
             await pilot.pause()
             app.screen._ok()
             await pilot.pause()
             assert not isinstance(app.screen, KeepListEditor)
-            # the field took the result through its callback and the settings follow
-            field.set_value(["working-class"], ["he", "AI"])
+            # the field took the result, and the call and the settings file follow
+            assert field.value == ["working-class", "AI", "Boys"]
+            assert field.summary() == "3 tokens: working-class, AI, Boys"
+            assert "keep=['working-class', 'AI', 'Boys']" in str(app.query_one("#call").content)
+            app.action_save()
+            await pilot.pause()
+            assert yaml.safe_load(proj.read_text())["prepare"]["keep"] == ["working-class", "AI", "Boys"]
+            # Cancel leaves the list as it was
+            field.query_one(".keep-edit", Button).press()
+            await pilot.pause()
+            list(app.screen.query(KeepRow))[0].query_one(".keep-token").value = "changed"
+            await pilot.pause()
+            app.screen.action_cancel()
+            await pilot.pause()
+            assert field.value == ["working-class", "AI", "Boys"]
+            # an emptied list is not a setting
+            field.set_value([])
             field.post_message(KeepListField.Changed(field))
             await pilot.pause()
-            call = str(app.query_one("#call").content)
-            assert "always_include=['working-class']" in call and "always_include_case=['he', 'AI']" in call
+            assert field.summary() == "(none)" and "keep=" not in str(app.query_one("#call").content)
         _assert_clean(app)
 
     asyncio.run(scenario())

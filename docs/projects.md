@@ -39,8 +39,14 @@ Install on a login node if compute nodes have no internet access.
 
 ## Updating a project to a new release
 
-Install the new release (the README's install step), then run `new-project` again on the same
-directory with the new image:
+```bash
+lexichron update --project /path/to/project
+```
+
+or press **Update** in the project's own UI (`.venv/lexichron-ui`). Either
+installs the latest release if it is not there yet (`--version X.Y.Z` names
+another) and runs the new image's `new-project` on the directory, which you
+can also do by hand:
 
 ```bash
 apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-<version>.sif /path/to/project
@@ -48,10 +54,19 @@ apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-<version>.si
 
 It keeps `.venv` and what you installed, keeps the launcher's `--env` and
 `--bind` settings (passing one again replaces it; `--reset` drops them all),
-points the launchers at the new image, and registers a kernel named for the
-new version. Switch the notebook to that kernel and restart it. The project's
-kernels from earlier releases are listed; `--remove-old-kernels` removes them
-(only kernels that run this project's `.venv`).
+and points the launchers and the kernel at the new image. The kernel's name
+holds no version (`<project>-lexichron`), so notebooks keep their kernel:
+restart it to run the new release. Its label in the kernel menu says the
+version. Kernels this project was given under other names (releases before
+0.17 named them by version) are removed; other projects' are not touched.
+
+Each project is moved on its own, because a release that changes the first
+or second number does not read work made by the older one: `lexichron
+update` without `--project` moves only the `lexichron` commands and lists
+the projects still on an older image. It then lists the image files no
+project, kernel or command uses and asks before deleting them; a batch
+script written earlier names its image, so keep one while a job that needs
+it is queued or running.
 Data, settings files and notebooks are untouched, and running jobs keep the
 image they started with. If a future image moves to a newer Python than
 3.11, the command refuses and says how to recreate the environment.

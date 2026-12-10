@@ -27,9 +27,8 @@ def write_batch_to_db(
     Atomically write entries using rocks-shim batch APIs.
 
     Data entries are written with ``merge`` rather than ``put``, so that a key
-    which already exists in the database (for example the same n-gram arriving
-    from two shard files, or two n-grams that collapse onto one key through
-    ``combined_multigrams``) has its per-year counts summed by the database's
+    which already exists in the database (the same key arriving from two
+    files, as a Davies corpus's units of text do) has its per-year counts summed by the database's
     packed24 merge operator instead of being overwritten.
 
     Args:

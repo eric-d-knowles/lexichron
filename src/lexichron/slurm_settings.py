@@ -3,7 +3,7 @@
 Three layers, each kept where its owner would look for it:
 
 1. lexichron's defaults per stage (``STAGE_DEFAULTS``): 40 workers for
-   acquisition and filtering, which is a starting point and not a ceiling
+   acquisition and preparing, which is a starting point and not a ceiling
    (more workers finish sooner); a tuning search or a replicate ensemble
    wants a 64-core slice of a node for a day or two, split over a job array. A
    Davies corpus is a few gigabytes, not terabytes, and has its own
@@ -34,17 +34,17 @@ __all__ = ["ARRAY_STAGES", "DAVIES_DEFAULTS", "STAGE_DEFAULTS", "defaults_for", 
 
 # Stages whose years can be split over the tasks of a job array.
 ARRAY_STAGES = ("tune", "train", "measure")
-STAGE_NAMES = ("acquire", "filter", "tune", "train", "measure")
+STAGE_NAMES = ("acquire", "prepare", "tune", "train", "measure")
 USER_KEYS = ("account", "partition")                   # about the person
 STAGE_KEYS = ("cpus", "mem", "time", "jobs", "job_name")   # about the stage
 
 STAGE_DEFAULTS: Dict[str, Dict[str, Any]] = {
-    # 28G covers 40 acquisition workers on 5-grams. Filtering has the same
+    # 28G covers 40 acquisition workers on 5-grams. Preparing has the same
     # shape of job but a heavier worker when it pivots: at the end of each
     # unit it merges a thousand or two spooled parts, about 0.9G at the peak
     # (see resources.py, where it was measured), so 40 workers need 40G.
     "acquire": {"cpus": 40, "mem": "28G", "time": "12:00:00"},
-    "filter": {"cpus": 40, "mem": "40G", "time": "12:00:00"},
+    "prepare": {"cpus": 40, "mem": "40G", "time": "12:00:00"},
     # A 64-core slice starts within minutes where a whole node waits hours;
     # the memory is page cache from the database scan and reclaimable.
     "tune": {"cpus": 64, "mem": "64G", "time": "2-00:00:00", "jobs": 8},
@@ -57,8 +57,8 @@ STAGE_DEFAULTS: Dict[str, Dict[str, Any]] = {
 # A Davies corpus, sized from COHA (2026-11-24; 20 archives an edition, about
 # 400 million words): acquisition reads one archive per worker, so CPUs past
 # the archive count sit idle, and took 1.5 minutes with 20 or 40 workers and
-# under 6G by Slurm's MaxRSS (which overcounts shared pages); the token filter
-# 30 seconds and 2.5G with 10 workers, the sentence filter (pivoting) 2
+# under 6G by Slurm's MaxRSS (which overcounts shared pages); preparing the tokens
+# 30 seconds and 2.5G with 10 workers, preparing the sentences (pivoting) 2
 # minutes and 6.4G with 20. Times leave room for a corpus several times
 # COHA's size. A bin of COHA sentences is millions of tokens, so its models
 # train in minutes: a search or an ensemble fits a 32-core job, and train's
@@ -66,8 +66,8 @@ STAGE_DEFAULTS: Dict[str, Dict[str, Any]] = {
 DAVIES_DEFAULTS: Dict[Tuple[str, str], Dict[str, Any]] = {
     ("acquire", "tokens"): {"cpus": 20, "mem": "12G", "time": "01:00:00"},
     ("acquire", "sentences"): {"cpus": 20, "mem": "12G", "time": "01:00:00"},
-    ("filter", "tokens"): {"cpus": 10, "mem": "8G", "time": "00:30:00"},
-    ("filter", "sentences"): {"cpus": 20, "mem": "16G", "time": "00:30:00"},
+    ("prepare", "tokens"): {"cpus": 10, "mem": "8G", "time": "00:30:00"},
+    ("prepare", "sentences"): {"cpus": 20, "mem": "16G", "time": "00:30:00"},
     ("tune", "sentences"): {"cpus": 32, "mem": "32G", "time": "12:00:00", "jobs": 1},
     ("train", "sentences"): {"cpus": 32, "mem": "32G", "time": "12:00:00", "jobs": 3},
     ("measure", "sentences"): {"cpus": 4, "mem": "8G", "time": "01:00:00", "jobs": 1},
@@ -94,7 +94,7 @@ def guidance(stage: str, source: str = "ngrams", unit: Optional[str] = None,
         return {
             "acquire": "Sizing: more workers finish sooner; each needs about 0.6G of memory. 5-grams are by "
                        "far the largest download, 1-grams the smallest.",
-            "filter": "Sizing: the 5-gram filter (it pivots) needs about 0.9G a worker; the 1-gram filter is "
+            "prepare": "Sizing: preparing the 5-grams (they are pivoted) needs about 0.9G a worker; the 1-grams are "
                       "much lighter. More workers finish sooner.",
             "tune": "Sizing: a search trains (cells x sampled years x models per year); split it over a job "
                     "array with Jobs so each task takes some of the years.",
@@ -109,11 +109,11 @@ def guidance(stage: str, source: str = "ngrams", unit: Optional[str] = None,
         return ("Sizing (Davies): one worker reads one archive. " + count +
                 "COHA (20 archives) took about 1.5 minutes and under 6G. A larger corpus takes longer in "
                 "proportion: raise the time, not the CPUs.")
-    if stage == "filter":
+    if stage == "prepare":
         if unit == "tokens":
-            return ("Sizing (Davies tokens): COHA's token filter took 30 seconds and 2.5G with 10 workers; "
+            return ("Sizing (Davies tokens): preparing COHA's tokens took 30 seconds and 2.5G with 10 workers; "
                     "more CPUs gain little.")
-        return ("Sizing (Davies sentences): COHA's sentence filter (it pivots) took 2 minutes and 6.4G with "
+        return ("Sizing (Davies sentences): preparing COHA's sentences (they are pivoted) took 2 minutes and 6.4G with "
                 "20 workers.")
     if stage == "tune":
         return ("Sizing (Davies): a year or bin of a Davies corpus is millions of tokens, so each model "

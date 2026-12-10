@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fake_rocks                                      # noqa: E402
 from ngramprep.common_db import api as dbapi            # noqa: E402
 from ngramprep.ngram_acquire.progress import read_progress   # noqa: E402
-from ngramprep.ngram_filter.pipeline.orchestrator import derive_paths   # noqa: E402
+from corpus_paths import derive_paths   # noqa: E402
 from lexichron.stages import tune                      # noqa: E402
 from lexichron.training.trainer import Vectors         # noqa: E402
 
@@ -70,7 +70,7 @@ def _corpus(stub, years):
                 wb.put(struct.pack(">I", y) + " ".join(toks).encode(), struct.pack("<QQQ", y, int(rng.integers(1, 200)), 3))
     uni = derive_paths(str(stub), 1, "20200217", "eng")
     uni["dst_db"].mkdir(parents=True, exist_ok=True)
-    uni["whitelist"].write_text("\n".join(words[:30]) + "\n")
+    uni["vocabulary"].write_text("\n".join(words[:30]) + "\n")
     return paths
 
 
@@ -135,7 +135,7 @@ def test_tune_trains_scores_and_summarizes(rocks, tmp_path):
     doc = read_progress(progress)
     assert doc["state"] == "done" and doc["files_total"] == 32 and doc["files_done"] == 32
     assert doc["unit_label"] == "models" and doc["counters"]["models"] == 32 and doc["counters"]["cells"] == 2
-    assert doc["inputs"]["vocabulary"].endswith("whitelist.txt")
+    assert doc["inputs"]["vocabulary"].endswith("vocabulary.txt")
 
     # resume: nothing retrained, the tables rebuilt
     (out / "results.tsv").unlink()
@@ -612,7 +612,7 @@ def test_within_a_year_the_costliest_cells_are_queued_first():
 def _record_bins(db_dir, bin_size):
     """The provenance record a filter run given bin_size leaves in its database."""
     Path(db_dir).mkdir(parents=True, exist_ok=True)
-    (Path(db_dir) / "lexichron.json").write_text(json.dumps({"format": 1, "stage": "filter",
+    (Path(db_dir) / "lexichron.json").write_text(json.dumps({"format": 1, "stage": "prepare",
                                                               "settings": {"bin_size": bin_size}}))
 
 

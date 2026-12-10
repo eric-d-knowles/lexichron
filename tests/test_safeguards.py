@@ -37,15 +37,15 @@ def test_no_risk_unless_the_settings_delete_and_the_target_exists(tmp_path):
     stub = tmp_path / "data"
     base = _corpus_dir(stub)
     # nothing on disk: nothing at stake whatever the mode
-    assert overwrite_risk("filter", dict(CORPUS, db_path_stub=str(stub), mode="restart")) is None
+    assert overwrite_risk("prepare", dict(CORPUS, db_path_stub=str(stub), mode="restart")) is None
     assert overwrite_risk("acquire", dict(CORPUS, db_path_stub=str(stub), overwrite_db=True)) is None
     _fill(base / "5grams_pivoted.db")
     _fill(base / "5grams_processed.db")
     _fill(Path(build_db_path(str(stub), 5, "20200217", "eng-us")))
     _fill(base / "tuning" / "run1" / "models")
     # resume / overwrite_db off: nothing deleted
-    assert overwrite_risk("filter", dict(CORPUS, db_path_stub=str(stub), mode="resume")) is None
-    assert overwrite_risk("filter", dict(CORPUS, db_path_stub=str(stub))) is None
+    assert overwrite_risk("prepare", dict(CORPUS, db_path_stub=str(stub), mode="resume")) is None
+    assert overwrite_risk("prepare", dict(CORPUS, db_path_stub=str(stub))) is None
     assert overwrite_risk("acquire", dict(CORPUS, db_path_stub=str(stub))) is None
     assert overwrite_risk("tune", dict(CORPUS, db_path_stub=str(stub), mode="resume", name="run1")) is None
     # an unnamed search gets a fresh timestamped directory, so restart deletes nothing
@@ -61,10 +61,10 @@ def test_risk_names_the_right_target(tmp_path):
     raw = Path(build_db_path(str(stub), 5, "20200217", "eng-us")); _fill(raw, n=7)
     _fill(base / "tuning" / "run1" / "models", n=3)
 
-    r = overwrite_risk("filter", dict(CORPUS, db_path_stub=str(stub), mode="restart"))      # 5-grams pivot by default
+    r = overwrite_risk("prepare", dict(CORPUS, db_path_stub=str(stub), mode="restart"))      # 5-grams pivot by default
     assert r.path == base / "5grams_pivoted.db" and r.nfiles == 6 and "pivoted" in r.what
-    assert r.setting == "filter.mode = restart" and "5grams_pivoted.db" in r.describe()
-    r = overwrite_risk("filter", dict(CORPUS, db_path_stub=str(stub), mode="restart", pivot=False))
+    assert r.setting == "prepare.mode = restart" and "5grams_pivoted.db" in r.describe()
+    r = overwrite_risk("prepare", dict(CORPUS, db_path_stub=str(stub), mode="restart", pivot=False))
     assert r.path == base / "5grams_processed.db" and r.nfiles == 3
     r = overwrite_risk("acquire", dict(CORPUS, db_path_stub=str(stub), overwrite_db=True))
     assert r.path == raw and r.nfiles == 8 and r.setting == "acquire.overwrite_db = true"
@@ -87,7 +87,7 @@ def project(tmp_path, monkeypatch):
     _fill(_corpus_dir(stub) / "5grams_pivoted.db", n=3)
     proj = tmp_path / "project.yaml"
     proj.write_text(f"corpus:\n  release: '20200217'\n  name: eng-us\n  ngram_size: 5\n  db_path_stub: {stub}\n"
-                    "filter:\n  mode: restart\n")
+                    "prepare:\n  mode: restart\n")
     monkeypatch.setattr(cli, "_resolve", lambda dotted: _Stage.run)
     import lexichron.provenance as provenance
     monkeypatch.setattr(provenance, "record_run", lambda *a, **k: None)
@@ -97,16 +97,16 @@ def project(tmp_path, monkeypatch):
 
 def test_cli_batch_job_stops_without_yes(project, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))             # no terminal
-    assert cli.main(["filter", str(project)]) == 2
+    assert cli.main(["prepare", str(project)]) == 2
     err = capsys.readouterr().err
-    assert "filter.mode = restart deletes the pivoted 5-gram database" in err
+    assert "prepare.mode = restart deletes the pivoted 5-gram database" in err
     assert "5grams_pivoted.db" in err and "--yes" in err
     assert _Stage.calls == 0
     # a resumed run is not asked anything
-    assert cli.main(["filter", str(project), "--set", "filter.mode=resume"]) == 0
+    assert cli.main(["prepare", str(project), "--set", "prepare.mode=resume"]) == 0
     assert _Stage.calls == 1
     # --yes goes ahead, saying so
-    assert cli.main(["filter", str(project), "--yes"]) == 0
+    assert cli.main(["prepare", str(project), "--yes"]) == 0
     assert "Going ahead (--yes)" in capsys.readouterr().err and _Stage.calls == 2
 
 
@@ -118,12 +118,12 @@ def test_cli_terminal_asks(project, monkeypatch, capsys):
     import builtins
     answers = iter(["n", "y"])
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
-    assert cli.main(["filter", str(project)]) == 2 and _Stage.calls == 0
+    assert cli.main(["prepare", str(project)]) == 2 and _Stage.calls == 0
     assert "nothing deleted, nothing run" in capsys.readouterr().err
-    assert cli.main(["filter", str(project)]) == 0 and _Stage.calls == 1
+    assert cli.main(["prepare", str(project)]) == 0 and _Stage.calls == 1
     # dry runs never ask
     monkeypatch.setattr(builtins, "input", lambda prompt="": pytest.fail("asked on a dry run"))
-    assert cli.main(["filter", str(project), "--dry-run"]) == 0
+    assert cli.main(["prepare", str(project), "--dry-run"]) == 0
 
 
 def test_sbatch_carries_yes_only_when_confirmed(tmp_path, monkeypatch):
@@ -131,8 +131,8 @@ def test_sbatch_carries_yes_only_when_confirmed(tmp_path, monkeypatch):
     monkeypatch.delenv("APPTAINER_CONTAINER", raising=False)
     monkeypatch.delenv("SINGULARITY_CONTAINER", raising=False)
     proj = tmp_path / "project.yaml"; proj.write_text("corpus: {}\n")
-    assert "--yes" not in write_sbatch(proj, "filter", {"account": "a"}).read_text()
-    text = write_sbatch(proj, "filter", {"account": "a"}, assume_yes=True).read_text()
+    assert "--yes" not in write_sbatch(proj, "prepare", {"account": "a"}).read_text()
+    text = write_sbatch(proj, "prepare", {"account": "a"}, assume_yes=True).read_text()
     assert text.rstrip().splitlines()[-1].endswith("--yes")
 
 
@@ -144,9 +144,9 @@ def test_a_run_refused_before_it_starts_leaves_a_record_with_the_reason(tmp_path
     from ngramprep.ngram_acquire.progress import ProgressReporter, read_progress
 
     path = tmp_path / "runs" / "r1" / "progress.json"
-    cli._record_failure(str(path), "filter", ValueError("The vocabulary was built another way. Run the unigram filter again."))
+    cli._record_failure(str(path), "prepare", ValueError("The vocabulary was built another way. Run the unigram filter again."))
     doc = read_progress(path)
-    assert doc["stage"] == "filter" and doc["state"] == "failed" and doc["finished"] and doc["before_start"]
+    assert doc["stage"] == "prepare" and doc["state"] == "failed" and doc["finished"] and doc["before_start"]
     info = summarize(doc)
     assert info["headline"].startswith("failed before it started")
     assert "Run the unigram filter again." in notice_text(info)
@@ -170,7 +170,7 @@ def test_a_run_refused_before_it_starts_leaves_a_record_with_the_reason(tmp_path
     cli._record_failure(str(tmp_path / "r4" / "progress.json"), "acquire", RuntimeError("something later"))
     assert read_progress(tmp_path / "r4" / "progress.json")["message"] == "the counts do not match"
 
-    cli._record_failure(None, "filter", ValueError("x"))            # no record to write: nothing happens
+    cli._record_failure(None, "prepare", ValueError("x"))            # no record to write: nothing happens
 
 
 def test_the_command_line_records_the_failure_and_still_raises(project, monkeypatch):
@@ -178,7 +178,7 @@ def test_the_command_line_records_the_failure_and_still_raises(project, monkeypa
         raise ValueError("the vocabulary does not match")
     monkeypatch.setattr(cli, "_resolve", lambda dotted: refusing)
     with pytest.raises(ValueError, match="does not match"):
-        cli.main(["filter", str(project), "--set", "filter.mode=resume"])
+        cli.main(["prepare", str(project), "--set", "prepare.mode=resume"])
     from ngramprep.ngram_acquire.progress import read_progress
-    runs = sorted((project.parent / ".lexichron" / "runs").glob("*_filter/progress.json"))
+    runs = sorted((project.parent / ".lexichron" / "runs").glob("*_prepare/progress.json"))
     assert runs and read_progress(runs[-1])["message"] == "the vocabulary does not match"

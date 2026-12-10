@@ -3,30 +3,27 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
+- **Before 0.17**, the Prepare stage was called Filter and worked
+  differently: word sequences were combined at Acquire, there were two
+  always-keep lists, and the vocabulary was a file. Nothing made by an
+  earlier version is read. Keep the raw databases (they are still valid
+  unless they were acquired with combined sequences, which must be acquired
+  again), write the settings anew (`examples/lexichron.yaml`; the section
+  is `prepare`, the lists are `keep` and `combine`, the vocabulary settings
+  are `vocabulary_size` and `vocabulary_year_range`), and run Prepare,
+  Tune, Train and Measure again, the 1-grams first. The notebook-era
+  `train`, `analyze` and `daviesprep` modules and their notebooks are gone:
+  the stages replace them. COCA and the Movies corpus, which only they
+  read, and analyses that compare vectors between years (drift, aligned
+  projections) are not available until they are built on the stages.
+  The image no longer carries the analysis libraries those modules used
+  (pandas, matplotlib, scikit-learn, statsmodels, seaborn, openpyxl,
+  NLTK): a project that imports one installs it in its own environment,
+  `.venv/host-python -m pip install pandas matplotlib statsmodels`.
 - **Before 0.14.6**, a project's kernel ran `.venv/host-python` and could not
   submit Slurm jobs; `new-project` now registers one that runs
   `.venv/host-kernel`. Before 0.14.9, `new-project` dropped `--env` and
   `--bind` settings not given again.
-- **Before 0.14**, the corpus identifier was `corpus.language`; such files
-  and `--set corpus.language=` load as `corpus.name`.
-- **Before 0.12**, the filter made lemmas without tags. Run the unigram
-  filter again before filtering longer n-grams against its vocabulary; the
-  stage refuses a mismatch.
 - **Before 0.10**, project launchers had no GPU support.
 - **Before 0.9**, a tuning search kept only its tables; its next run or read
   imports them into per-cell score files.
-
-## The older notebooks and modules
-
-The other notebooks predate the `tune`, `train` and `measure` stages and use
-the notebook-era `train`, `analyze` and `daviesprep` modules: single aligned
-models per year rather than replicate ensembles. They are kept for COCA and
-the Movies corpus, which the stages do not read yet, and as references:
-`training_workflow.ipynb`, `ngram_change_analysis_workflow_eng.ipynb` and
-`_rus.ipynb` (Google Books); `davies_acquisition_workflow.ipynb`,
-`coha_training_workflow.ipynb`, `movies_training_workflow.ipynb` and
-`coha_change_analysis_workflow.ipynb` (Davies).
-
-The notebook-era `daviesprep` modules and the Davies notebooks below are the
-older route. They also read COCA and the Movies corpus, without the checks
-above; they are kept until those corpora are read the new way.

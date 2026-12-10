@@ -52,7 +52,7 @@ def _clean(app):
 @pytest.fixture
 def corpora(tmp_path):
     """eng as 1-grams and 5-grams with treatments, eng-gb acquired only,
-    eng-us filtered without a treatment, COHA's tokens, and a directory
+    eng-us prepared without a treatment, COHA's tokens, and a directory
     named like a release lexichron does not read."""
     root = tmp_path / "corpora"
     one, five = root / "20200217" / "eng" / "1gram_files", root / "20200217" / "eng" / "5gram_files"
@@ -73,7 +73,7 @@ def corpora(tmp_path):
 def test_which_treatment_a_change_of_corpus_opens():
     # the one in view, where the other corpus has it too
     assert default_treatment(["occfem", "traits"], False, "traits") == "traits"
-    # not there: the corpus's own entry (Filter then offers the name), never another treatment
+    # not there: the corpus's own entry (Prepare then offers the name), never another treatment
     assert default_treatment(["occfem"], False, "traits") is None
     assert default_treatment(["occfem"], True, "traits") is None
     # none in view: a corpus's only treatment, unless it has unnamed files of its own or several to choose from
@@ -106,9 +106,9 @@ def test_each_part_of_a_corpus_is_a_dropdown_of_what_exists(corpora):
             assert shown(app) == {"corpus": "ngrams:eng", "release": "20200217", "size": "1", "treatment": "occfem"}
             assert not app.query_one("#pick-release", Select).display
             assert options(app, "size") == ["1-grams", "5-grams"]
-            assert options(app, "treatment") == ["raw corpus", "occfem · filtered", "New treatment…"]
+            assert options(app, "treatment") == ["raw corpus", "occfem · prepared", "New treatment…"]
             assert app.project_path == eng / "1gram_files" / "treatments" / "occfem" / "lexichron.yaml"
-            assert app.stage == "filter"                               # a treatment begins at Filter
+            assert app.stage == "prepare"                               # a treatment begins at Prepare
 
             # another size keeps the treatment: its 1-grams and its 5-grams are one choice apart
             choose(app, "size", "5")
@@ -117,52 +117,52 @@ def test_each_part_of_a_corpus_is_a_dropdown_of_what_exists(corpora):
             assert app.project_path == eng / "5gram_files" / "treatments" / "occfem" / "lexichron.yaml"
             assert notice(app) == ""                     # nothing in the way: the box says nothing
             assert not app.query("#corpus-state")        # and has no third row
-            assert options(app, "treatment") == ["raw corpus", "occfem · filtered", "traits · not filtered",
+            assert options(app, "treatment") == ["raw corpus", "occfem · prepared", "traits · not prepared",
                                                  "New treatment…"]
-            assert app.stage == "filter"
+            assert app.stage == "prepare"
             choose(app, "treatment", "traits")
             await _settle(app, pilot)
             assert app.project_path == eng / "5gram_files" / "treatments" / "traits" / "lexichron.yaml"
             assert "treatment='traits'" in str(app.query_one("#call").content)
-            # not filtered, and its 1-grams were never filtered under this name: said before Filter is run
-            assert notice(app) == "No vocabulary yet: filter the 1-grams as treatment traits first, or set No vocabulary"
+            # not prepared, and its 1-grams were never prepared under this name: said before Prepare is run
+            assert notice(app) == "No vocabulary yet: prepare the 1-grams as treatment traits first, or set No vocabulary"
 
-            # the 1-grams have no such treatment: the raw corpus, on Acquire, and Filter offers the name
+            # the 1-grams have no such treatment: the raw corpus, on Acquire, and Prepare offers the name
             choose(app, "size", "1")
             await _settle(app, pilot)
             assert shown(app)["treatment"] == PICK_RAW and app.stage == "acquire"
             assert app.project_path == eng / "1gram_files" / "lexichron.yaml"
             assert "treatment=" not in str(app.query_one("#call").content)
-            app.query_one("#stage-btn-filter", Button).press()
+            app.query_one("#stage-btn-prepare", Button).press()
             await _settle(app, pilot)
             assert isinstance(app.screen, NewTreatment)
             assert app.screen.query_one("#nt-name", Input).value == "traits"
-            assert "Filter works on a treatment of eng · 20200217 · 1-grams" in str(
+            assert "Prepare works on a treatment of eng · 20200217 · 1-grams" in str(
                 app.screen.query_one("#nt-title", Static).content)
             app.screen.query_one("#nt-create", Button).press()
             await _settle(app, pilot)
             made = eng / "1gram_files" / "treatments" / "traits" / "lexichron.yaml"
-            assert app.project_path == made and made.is_file() and app.stage == "filter"
+            assert app.project_path == made and made.is_file() and app.stage == "prepare"
             assert yaml.safe_load(made.read_text())["corpus"]["treatment"] == "traits"
             assert shown(app)["treatment"] == "traits"
-            assert options(app, "treatment") == ["raw corpus", "occfem · filtered", "traits · not filtered",
+            assert options(app, "treatment") == ["raw corpus", "occfem · prepared", "traits · not prepared",
                                                  "New treatment…"]
 
-            # a corpus with 5-grams only and nothing filtered: a part with one value is text
+            # a corpus with 5-grams only and nothing prepared: a part with one value is text
             choose(app, "corpus", "ngrams:eng-gb")
             await _settle(app, pilot)
             assert shown(app) == {"corpus": "ngrams:eng-gb", "release": "20200217", "size": "5-grams",
                                   "treatment": PICK_RAW}
             assert not app.query_one("#pick-size", Select).display
             assert app.stage == "acquire"
-            assert notice(app) == "Filter asks for a treatment's name"
+            assert notice(app) == "Prepare asks for a treatment's name"
 
-            # a corpus filtered without a treatment is listed as unnamed, and works as it did
+            # a corpus prepared without a treatment is listed as unnamed, and works as it did
             choose(app, "corpus", "ngrams:eng-us")
             await _settle(app, pilot)
             assert shown(app) == {"corpus": "ngrams:eng-us", "release": "20200217", "size": "5-grams",
                                   "treatment": PICK_RAW}
-            assert options(app, "treatment") == ["(unnamed) · filtered", "New treatment…"]
+            assert options(app, "treatment") == ["(unnamed) · prepared", "New treatment…"]
             app.query_one("#stage-btn-tune", Button).press()
             await _settle(app, pilot)
             assert app.stage == "tune" and not isinstance(app.screen, NewTreatment)
@@ -186,7 +186,7 @@ def test_the_stages_after_acquire_ask_for_a_treatment_on_the_raw_corpus(tmp_path
     _db(d / "5grams.db")
     (d / "lexichron.yaml").write_text(yaml.safe_dump({
         "corpus": {"db_path_stub": str(root), "release": "20200217", "name": "eng", "ngram_size": 5},
-        "acquire": {"workers": 7}, "filter": {"min_len": 4}}))
+        "acquire": {"workers": 7}, "prepare": {"min_len": 4}}))
     assert not has_own_output(corpus_info(str(root), "20200217", "eng", 5))
 
     async def answer(app, pilot, *, name="", existing=None):
@@ -198,18 +198,18 @@ def test_the_stages_after_acquire_ask_for_a_treatment_on_the_raw_corpus(tmp_path
         await _settle(app, pilot)
 
     async def scenario():
-        # opened on Filter, as `lexichron ui lexichron.yaml --stage filter` does: the raw corpus is Acquire's
-        app = LexichronApp(str(d / "lexichron.yaml"), stage="filter")
+        # opened on Prepare, as `lexichron ui lexichron.yaml --stage prepare` does: the raw corpus is Acquire's
+        app = LexichronApp(str(d / "lexichron.yaml"), stage="prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await _settle(app, pilot)
             assert app.stage == "acquire"
             assert options(app, "treatment") == ["raw corpus", "New treatment…"]
             tune = app.query_one("#stage-btn-tune", Button)
-            assert tune.disabled and "Filter first" in tune.tooltip          # no treatment could be tuned yet
-            flt = app.query_one("#stage-btn-filter", Button)
-            assert not flt.disabled and "asks for a name" in flt.tooltip
-            # Filter asks; with no treatments there is nothing to choose from, and no name is no answer
-            flt.press()
+            assert tune.disabled and "run Prepare first" in tune.tooltip          # no treatment could be tuned yet
+            prep = app.query_one("#stage-btn-prepare", Button)
+            assert not prep.disabled and "asks for a name" in prep.tooltip
+            # Prepare asks; with no treatments there is nothing to choose from, and no name is no answer
+            prep.press()
             await _settle(app, pilot)
             assert isinstance(app.screen, NewTreatment) and not app.screen.query("#nt-existing")
             await answer(app, pilot)
@@ -219,14 +219,14 @@ def test_the_stages_after_acquire_ask_for_a_treatment_on_the_raw_corpus(tmp_path
             app.screen.query_one("#nt-cancel", Button).press()
             await _settle(app, pilot)
             assert app.stage == "acquire" and not (d / "treatments").exists()
-            flt.press()
+            prep.press()
             await _settle(app, pilot)
             await answer(app, pilot, name="occfem")
             t = d / "treatments" / "occfem"
-            assert app.stage == "filter" and app.project_path == t / "lexichron.yaml"
+            assert app.stage == "prepare" and app.project_path == t / "lexichron.yaml"
             saved = yaml.safe_load((t / "lexichron.yaml").read_text())
-            # the corpus's own file had Filter settings: the treatment starts from them, without Acquire's
-            assert saved["corpus"]["treatment"] == "occfem" and saved["filter"]["min_len"] == 4
+            # the corpus's own file had Prepare settings: the treatment starts from them, without Acquire's
+            assert saved["corpus"]["treatment"] == "occfem" and saved["prepare"]["min_len"] == 4
             assert "acquire" not in saved
 
             # back on the raw corpus the later stages are live, and ask which treatment
@@ -234,7 +234,7 @@ def test_the_stages_after_acquire_ask_for_a_treatment_on_the_raw_corpus(tmp_path
             choose(app, "treatment", PICK_RAW)
             await _settle(app, pilot)
             assert app.stage == "acquire" and app.project_path == d / "lexichron.yaml"
-            assert options(app, "treatment") == ["raw corpus", "occfem · filtered", "New treatment…"]
+            assert options(app, "treatment") == ["raw corpus", "occfem · prepared", "New treatment…"]
             assert not tune.disabled and "asks which" in tune.tooltip
             tune.press()
             await _settle(app, pilot)
@@ -256,7 +256,7 @@ def test_the_stages_after_acquire_ask_for_a_treatment_on_the_raw_corpus(tmp_path
             choose(app, "treatment", PICK_NEW)
             await _settle(app, pilot)
             await answer(app, pilot, name="traits")
-            assert app.project_path == d / "treatments" / "traits" / "lexichron.yaml" and app.stage == "filter"
+            assert app.project_path == d / "treatments" / "traits" / "lexichron.yaml" and app.stage == "prepare"
             assert shown(app)["treatment"] == "traits"
             # the corpus's own file is as it was
             own = yaml.safe_load((d / "lexichron.yaml").read_text())
@@ -276,10 +276,10 @@ def test_run_and_submit_ask_too(tmp_path):
         "corpus": {"db_path_stub": str(root), "release": "20200217", "name": "eng", "ngram_size": 5}}))
 
     async def scenario():
-        app = LexichronApp(str(d / "lexichron.yaml"), stage="filter")
+        app = LexichronApp(str(d / "lexichron.yaml"), stage="prepare")
         async with app.run_test(size=(160, 50)) as pilot:
             await _settle(app, pilot)
-            assert app.stage == "filter"                 # nothing acquired: there is no raw corpus to treat yet
+            assert app.stage == "prepare"                 # nothing acquired: there is no raw corpus to treat yet
             _db(d / "5grams.db")
             for button in ("#run", "#write-sbatch", "#submit"):
                 app.query_one(button, Button).press()
@@ -293,9 +293,9 @@ def test_run_and_submit_ask_too(tmp_path):
     asyncio.run(scenario())
 
 
-def test_a_treatments_file_opens_on_filter(tmp_path):
+def test_a_treatments_file_opens_on_prepare(tmp_path):
     """`lexichron ui <a treatment's lexichron.yaml>` starts on Acquire by
-    default, and Acquire is the raw corpus's: the treatment opens on Filter."""
+    default, and Acquire is the raw corpus's: the treatment opens on Prepare."""
     root = tmp_path / "corpora"
     d = root / "20200217" / "eng" / "5gram_files"
     _db(d / "5grams.db")
@@ -305,7 +305,7 @@ def test_a_treatments_file_opens_on_filter(tmp_path):
         app = LexichronApp(str(t / "lexichron.yaml"))
         async with app.run_test(size=(160, 50)) as pilot:
             await _settle(app, pilot)
-            assert app.stage == "filter" and app.project_path == t / "lexichron.yaml"
+            assert app.stage == "prepare" and app.project_path == t / "lexichron.yaml"
             assert shown(app) == {"corpus": "eng", "release": "20200217", "size": "5-grams", "treatment": "occfem"}
         _clean(app)
 

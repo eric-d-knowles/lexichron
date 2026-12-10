@@ -2,7 +2,7 @@
 
 __version__ = "0.16.4"
 
-# Images built by hand from a branch (the `dev`, `filter`, ... tags) carry a
+# Images built by hand from a branch (the `dev` tag and others) carry a
 # build stamp written by the container workflow into lexichron/_build.py, so
 # that `lexichron --version`, the UI title and the installed image's file
 # name say which build this is (0.3.0+dev.79ad8ed). Release images have

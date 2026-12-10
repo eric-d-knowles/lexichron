@@ -220,7 +220,7 @@ def test_a_davies_corpus_in_the_project_file(tmp_path, coha):
     assert text.dir == root / "sentence_files" and text.raw_db == text.dir / "sentences.db"
     assert text.training_db == text.dir / "sentences_pivoted.db" and text.models == text.dir / "models"
     assert words.dir == root / "token_files" and words.raw_db == words.dir / "tokens.db"
-    assert words.vocabulary == words.dir / "tokens_processed.db" / "whitelist.txt"
+    assert words.vocabulary == words.dir / "tokens_processed.db" / "vocabulary.txt"
     assert text.shared_vocabulary == words.shared_vocabulary == words.vocabulary
     cfg["corpus"]["unit"] = "tokens"
     assert build_call(func, cfg, "acquire")["unit"] == "tokens"
@@ -237,14 +237,14 @@ def test_a_davies_corpus_in_the_project_file(tmp_path, coha):
     del cfg["corpus"]["release"]
     # every other stage is the n-gram stage, told the kind of corpus
     from lexichron.cli import STAGES
-    assert all(stage_entry(st, "davies") == STAGES[st][0] for st in ("filter", "tune", "train", "measure"))
+    assert all(stage_entry(st, "davies") == STAGES[st][0] for st in ("prepare", "tune", "train", "measure"))
     from lexichron.stages.tune import tune_models
     call = build_call(tune_models, cfg, "tune")
     assert (call["source"], call["ngram_size"], call["repo_release_id"]) == ("davies", None, None)
     # the filter is the n-gram filter; a Davies corpus has no n-gram size or release to give it
-    from lexichron.stages.filter import filter_ngrams
-    assert _resolve(stage_entry("filter", "davies")) is filter_ngrams
-    call = build_call(filter_ngrams, cfg, "filter")
+    from lexichron.stages.prepare import prepare_ngrams
+    assert _resolve(stage_entry("prepare", "davies")) is prepare_ngrams
+    call = build_call(prepare_ngrams, cfg, "prepare")
     assert call["ngram_size"] is None and call["repo_release_id"] is None and call["source"] == "davies"
     cfg["corpus"]["source"] = "gutenberg"
     with pytest.raises(ConfigError, match="ngrams or davies"):
@@ -262,8 +262,8 @@ def test_overwriting_a_davies_database_is_asked_about(tmp_path):
     assert overwrite_target("acquire", dict(kwargs, unit="tokens")) == tmp_path / "coha" / "token_files" / "tokens.db"
     assert overwrite_target("acquire", dict(kwargs, overwrite_db=False)) is None
     kwargs = {"source": "davies", "repo_corpus_id": "coha", "db_path_stub": str(tmp_path), "mode": "restart"}
-    assert overwrite_target("filter", kwargs) == tmp_path / "coha" / "sentence_files" / "sentences_pivoted.db"
-    assert overwrite_target("filter", dict(kwargs, unit="tokens")) == \
+    assert overwrite_target("prepare", kwargs) == tmp_path / "coha" / "sentence_files" / "sentences_pivoted.db"
+    assert overwrite_target("prepare", dict(kwargs, unit="tokens")) == \
         tmp_path / "coha" / "token_files" / "tokens_processed.db"
 
 
@@ -292,10 +292,10 @@ def test_a_davies_corpus_goes_through_the_n_gram_filter(coha, tmp_path, monkeypa
     against it and pivoted by year: the n-gram filter's two runs, on a
     database made from COHA's layout."""
     import fake_rocks
-    import ngramprep.ngram_filter.lemmatizer as lm
-    import ngramprep.ngram_filter.stopwords as sw
+    import ngramprep.ngram_prepare.lemmatizer as lm
+    import ngramprep.ngram_prepare.stopwords as sw
     from ngramprep.common_db import api
-    from lexichron.stages.filter import filter_ngrams
+    from lexichron.stages.prepare import prepare_ngrams
     from ngramprep.ngram_pivot.encoding import decode_year_ngram_key
     fake_rocks.reset()
     monkeypatch.setattr(api, "rs", fake_rocks)
@@ -322,22 +322,22 @@ def test_a_davies_corpus_goes_through_the_n_gram_filter(coha, tmp_path, monkeypa
         (layout.raw_db / "lexichron.json").write_text(json.dumps(
             {"format": 1, "stage": "acquire", "settings": {"ngram_type": "tagged", "source": "davies"}}))
     # sentences before tokens: there is no vocabulary yet, and the message says what to do
-    with pytest.raises(FileNotFoundError, match="Filter this corpus's tokens first"):
-        filter_ngrams(None, None, "coha", str(stub), source="davies", workers=2, spool_dir=str(tmp_path))
+    with pytest.raises(FileNotFoundError, match="Prepare the corpus.s tokens .corpus.unit: tokens. first"):
+        prepare_ngrams(None, None, "coha", str(stub), source="davies", workers=2, spool_dir=str(tmp_path))
     # ... or the sentences are filtered with the rules alone: stopwords, short words and punctuation
     # become <UNK>, nothing is checked against a vocabulary, and lemmas are made as for the tokens
-    out = filter_ngrams(None, None, "coha", str(stub), source="davies", no_vocabulary=True, workers=2,
+    out = prepare_ngrams(None, None, "coha", str(stub), source="davies", no_vocabulary=True, workers=2,
                         mode="restart", spool_dir=str(tmp_path), verify_counts=False)
     rules_only = sorted(decode_year_ngram_key(k)[1].decode() for k in fake_rocks.dump(out))
     assert "<UNK> building stand" in rules_only and "leaf fall <UNK> slowly" in rules_only
     assert "<UNK> <UNK> build <UNK> better <UNK>" in rules_only
-    filter_ngrams(None, None, "coha", str(stub), source="davies", unit="tokens", workers=2, mode="restart",
+    prepare_ngrams(None, None, "coha", str(stub), source="davies", unit="tokens", workers=2, mode="restart",
                   spool_dir=str(tmp_path), verify_counts=False)
     words = corpus_layout(stub, None, None, "coha", source="davies", unit="tokens")
     vocabulary = [line.split("\t")[0] for line in words.vocabulary.read_text().splitlines()]
     # lemmas by tag, lowercased; stopwords, punctuation and short words are not vocabulary
     assert set(vocabulary) == {"building", "build", "stand", "better", "leaf", "fall", "slowly", "art"}
-    out = filter_ngrams(None, None, "coha", str(stub), source="davies", workers=2, mode="restart",
+    out = prepare_ngrams(None, None, "coha", str(stub), source="davies", workers=2, mode="restart",
                         spool_dir=str(tmp_path), verify_counts=False)
     text = corpus_layout(stub, None, None, "coha", source="davies")
     assert str(out) == str(text.training_db)
@@ -400,12 +400,12 @@ def test_the_vocabulary_s_year_range_asks_only_for_the_years_the_corpus_has(coha
     1968-2019) kept no token at all, the always-keep words apart: only the
     years with text are required now, and a range with none is refused."""
     import fake_rocks
-    import ngramprep.ngram_filter.lemmatizer as lm
-    import ngramprep.ngram_filter.stopwords as sw
+    import ngramprep.ngram_prepare.lemmatizer as lm
+    import ngramprep.ngram_prepare.stopwords as sw
     from ngramprep.common_db import api
-    from ngramprep.ngram_filter.pipeline.orchestrator import FilterError
-    from ngramprep.ngram_filter.pipeline.whitelist import describe_years, years_held
-    from lexichron.stages.filter import filter_ngrams
+    from ngramprep.ngram_prepare.pipeline import PrepareError
+    from ngramprep.ngram_prepare.vocabulary import describe_years, years_held
+    from lexichron.stages.prepare import prepare_ngrams
     fake_rocks.reset()
     monkeypatch.setattr(api, "rs", fake_rocks)
 
@@ -427,9 +427,9 @@ def test_the_vocabulary_s_year_range_asks_only_for_the_years_the_corpus_has(coha
     db.close()
 
     def vocabulary(year_range, **kw):
-        filter_ngrams(None, None, "coha", str(stub), source="davies", unit="tokens", workers=2, mode="restart",
-                      spool_dir=str(tmp_path), verify_counts=False, output_vocabulary_year_range=year_range,
-                      always_include=["he"], **kw)
+        prepare_ngrams(None, None, "coha", str(stub), source="davies", unit="tokens", workers=2, mode="restart",
+                      spool_dir=str(tmp_path), verify_counts=False, vocabulary_year_range=year_range,
+                      keep=["he"], **kw)
         return [line.split("\t")[0] for line in words.vocabulary.read_text().splitlines()]
 
     # the corpus has 1815, 1817 and 1821: those are required, the other years of the range are not
@@ -442,5 +442,5 @@ def test_the_vocabulary_s_year_range_asks_only_for_the_years_the_corpus_has(coha
     assert {"building", "stand", "better", "fall", "slowly", "he"} <= one_year and "art" not in one_year
     # with decades the corpus has the 1810s and the 1820s, and "art" (1817, 1821) is in both
     assert set(vocabulary([1810, 2019], bin_size=10)) == {"building", "stand", "art", "he"}
-    with pytest.raises(FilterError, match="year range 1968-2019 holds no data"):
+    with pytest.raises(PrepareError, match="year range 1968-2019 holds no data"):
         vocabulary([1968, 2019])

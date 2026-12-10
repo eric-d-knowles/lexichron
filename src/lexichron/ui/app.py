@@ -58,6 +58,7 @@ class Static(MarkupStatic):
 
 
 from lexichron import __version__
+from lexichron import update as releases
 from lexichron.bridge import BridgeUnavailable, SlurmRunner, slurm_backend
 from lexichron.cli import STAGES, _format_call, _resolve, stage_entry
 from lexichron.config import ConfigError, build_call, expand_directory, load_project
@@ -82,7 +83,7 @@ from lexichron.slurm_settings import (STAGE_KEYS, USER_KEYS, describe_sources, g
                                       resolve as resolve_slurm, seed_user_defaults, stage_override,
                                       state_dir as _state_dir, write_user_defaults)
 from lexichron.ui.slurm import ARRAY_STAGES, array_size, stage_command, write_sbatch
-from ngramprep.ngram_acquire.io.parse import TARGET_ARROW, parse_multigram_entry
+from ngramprep.ngram_prepare.sequences import ARROW as TARGET_ARROW, parse_sequence
 from ngramprep.ngram_acquire.progress import read_progress
 
 __all__ = ["LexichronApp", "main", "SETTINGS_FILENAME"]
@@ -516,7 +517,7 @@ class NewCorpus(ModalScreen[Optional[Dict[str, Any]]]):
                    "stages open up as it is built."),
         "davies": ("Acquire creates it from the corpus's own files, which you hold under licence (Acquire asks "
                    "where they are). A Davies corpus is read twice, into <corpus directory>/<corpus>/: its "
-                   "tokens, which Filter turns into the vocabulary, and then its sentences, which are filtered "
+                   "tokens, which Prepare turns into the vocabulary, and then its sentences, which are prepared "
                    "against that vocabulary and trained on."),
     }
 
@@ -575,10 +576,10 @@ def corpus_family(info: CorpusInfo) -> Tuple[str, str, str, str]:
 
 
 def has_own_output(info: Optional[CorpusInfo]) -> bool:
-    """Whether a corpus's own directory holds filtered files, searches or
-    ensembles: one filtered before treatments existed (or from the command
+    """Whether a corpus's own directory holds prepared files, searches or
+    ensembles: one prepared before treatments existed (or from the command
     line without one). The UI lists that as "(unnamed)" and does not make
-    new ones: in the UI, filtering starts by naming a treatment."""
+    new ones: in the UI, preparing starts by naming a treatment."""
     return info is not None and not info.treatment and bool(info.pivoted or info.processed or info.searches
                                                             or info.ensembles)
 
@@ -595,15 +596,15 @@ def corpus_notice(info: Optional[CorpusInfo], needs_treatment: bool) -> str:
     if not info.database and not info.pivoted:
         return "Nothing acquired yet: run Acquire"
     if needs_treatment:
-        return "" if info.treatments else "Filter asks for a treatment's name"
+        return "" if info.treatments else "Prepare asks for a treatment's name"
     lone = info.source == "davies" and info.unit == "tokens" or info.source == "ngrams" and info.ngram_size == 1
     if not lone and not info.pivoted and not info.vocabulary:
-        # Filter is offered all the same (the stage refuses a vocabulary that is not there,
-        # and No vocabulary filters by the rules alone): this says beforehand what it will ask for.
+        # Prepare is offered all the same (the stage refuses a vocabulary that is not there,
+        # and No vocabulary prepares by the rules alone): this says beforehand what it will ask for.
         first = "the tokens" if info.source == "davies" else "the 1-grams"
         if info.treatment:
             first += f" as treatment {info.treatment}"
-        return f"No vocabulary yet: filter {first} first, or set No vocabulary"
+        return f"No vocabulary yet: prepare {first} first, or set No vocabulary"
     return ""
 
 
@@ -613,7 +614,7 @@ def short_state(info: CorpusInfo) -> str:
         done = info.processed or info.pivoted
     else:
         done = info.pivoted
-    parts = ["filtered" if done else "not filtered"]
+    parts = ["prepared" if done else "not prepared"]
     if info.searches:
         parts.append(f"{info.searches} search{'es' if info.searches != 1 else ''}")
     if info.ensembles:
@@ -626,7 +627,7 @@ def default_treatment(names: List[str], own_output: bool, prefer: Optional[str])
     the picker: a treatment's name, or None for the corpus's own. The
     treatment that was in view if this corpus has it too (so a treatment's
     1-grams and 5-grams are one choice apart). Failing that the corpus's own
-    entry: its unnamed files, or the raw corpus, where pressing Filter
+    entry: its unnamed files, or the raw corpus, where pressing Prepare
     offers the name that was in view. With no treatment in view, a corpus's
     only treatment is what the user came for."""
     if prefer and prefer in names:
@@ -673,14 +674,14 @@ class NewTreatment(ModalScreen[Optional[str]]):
         with Vertical():
             if self.for_stage:
                 yield Static(f"{self.for_stage.capitalize()} works on a treatment of {self.corpus}", id="nt-title")
-                yield Static("The raw corpus is filtered into a treatment: a named version with its own Filter "
+                yield Static("The raw corpus is prepared into a treatment: a named version with its own Prepare "
                              "settings, pivoted database, searches and ensembles, under treatments/<name>/. "
                              + ("Choose one of this corpus's treatments, or name a new one. " if choose
                                 else "Name one to go on. ") + f"A new one: {start[3:]}{self.vocabulary_first}",
                              id="nt-note")
             else:
                 yield Static(f"New treatment of {self.corpus}", id="nt-title")
-                yield Static("A treatment is a named version of the filtered corpus: its own Filter settings, pivoted "
+                yield Static("A treatment is a named version of the prepared corpus: its own Prepare settings, pivoted "
                              "database, searches and ensembles, under treatments/<name>/. The raw database is shared. "
                              f"{start}{have}{self.vocabulary_first}", id="nt-note")
             if choose:
@@ -740,8 +741,8 @@ def multigram_rows(entries: List[Any]) -> List[Tuple[List[str], str]]:
     default, the words joined by hyphens)."""
     rows = []
     for entry in entries or []:
-        words, target = parse_multigram_entry(entry)
-        rows.append((words, target or ""))
+        words, target = parse_sequence(entry)
+        rows.append((list(words), target or ""))
     return rows
 
 
@@ -761,7 +762,7 @@ def multigram_entry(words: List[str], target: str) -> str:
 EDITOR_ROWS = 40             # rows a list editor shows at once: a long list is searched, not scrolled
 
 
-class ListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
+class ListEditor(ModalScreen[Optional[List[str]]]):
     """What the two list editors share, so that a list of hundreds of
     entries stays usable. The entries are held in ``items``; rows are made
     only for those that match the search box, ``EDITOR_ROWS`` at most
@@ -793,7 +794,6 @@ class ListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
     def _key(self, item: Any) -> Any: raise NotImplementedError           # equal for entries that are the same one
     def _from_line(self, line: str) -> Any: raise NotImplementedError     # ValueError when the line is no entry
     def _to_line(self, item: Any) -> str: raise NotImplementedError
-    def _match_case(self, item: Any) -> bool: raise NotImplementedError
 
     # -- the rows
     def _first_rows(self) -> List[Any]:
@@ -916,7 +916,6 @@ class ListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
             return
         self._sync()
         lines = [self._to_line(item) for item in self.items]
-        exact = sum(1 for item in self.items if self._match_case(item))
         await self._show()
         if path.is_dir():
             self._note(f"{path} is a directory: give a file's path.")
@@ -933,21 +932,17 @@ class ListEditor(ModalScreen[Optional[List[Tuple[str, bool]]]]):
         except OSError as exc:
             self._note(f"Could not write {path}: {exc}")
             return
-        self._note(f"Wrote {len(lines)} to {path}"
-                   + (f". A file has no place for Match case: the {exact} marked so are written as plain "
-                      f"entries" if exact else "") + ".")
+        self._note(f"Wrote {len(lines)} to {path}.")
 
 
 class MultigramRow(Horizontal):
-    """One sequence: five word boxes, an arrow, the token it becomes (which
-    follows the words, joined by hyphens, until the user edits it), and
-    whether the sequence must match the data's capitalization."""
+    """One sequence: five word boxes, an arrow, and the token it becomes
+    (which follows the words, joined by hyphens, until the user edits it)."""
 
-    def __init__(self, words: List[str], target: str, match_case: bool = False, **kwargs) -> None:
+    def __init__(self, words: List[str], target: str, **kwargs) -> None:
         super().__init__(classes="mg-row", **kwargs)
         self._words = (list(words) + [""] * MULTIGRAM_WORDS)[:MULTIGRAM_WORDS]
         self._target = target
-        self._case = match_case
         self.auto = not target or target == "-".join(w for w in words if w)
         self._filling = False
         self.removed = False
@@ -958,8 +953,6 @@ class MultigramRow(Horizontal):
         yield Static(TARGET_ARROW, classes="mg-arrow")
         yield Input(value=self._target if not self.auto else self.joined(), classes="mg-target", compact=True,
                     placeholder="(the words, hyphenated)")
-        yield Switch(value=self._case, classes="mg-case")
-        yield Label("Match case", classes="mg-case-label")
         yield Button("✕", classes="mg-remove", compact=True)
 
     def joined(self) -> str:
@@ -971,15 +964,12 @@ class MultigramRow(Horizontal):
     def target(self) -> str:
         return self.query_one(".mg-target", Input).value.strip()
 
-    def match_case(self) -> bool:
-        return bool(self.query_one(".mg-case", Switch).value)
-
-    def entry(self) -> Tuple[List[str], str, bool]:
-        """(words, the token they become, match case). A row whose boxes do
-        not exist yet is what it was made with."""
+    def entry(self) -> Tuple[List[str], str]:
+        """(words, the token they become). A row whose boxes do not exist
+        yet is what it was made with."""
         if not self.query(".mg-target"):
-            return [w for w in self._words if w], self._target, self._case
-        return self.words(), self.target(), self.match_case()
+            return [w for w in self._words if w], self._target
+        return self.words(), self.target()
 
     @on(Input.Changed, ".mg-word")
     def _word_changed(self) -> None:
@@ -1001,9 +991,9 @@ class MultigramRow(Horizontal):
 
 
 class MultigramEditor(ListEditor):
-    """The sequences Acquire combines into single tokens, a row each.
-    Dismisses with (settings entry, match case) pairs, or None on Cancel.
-    An item is (words, the token they become, match case)."""
+    """The sequences Prepare combines into single tokens, a row each.
+    Dismisses with the settings entries, or None on Cancel. An item is
+    (words, the token they become)."""
 
     CSS_PREFIX = "mg"
     NOUNS = ("sequence", "sequences")
@@ -1021,7 +1011,6 @@ class MultigramEditor(ListEditor):
     MultigramEditor .mg-word { width: 1fr; margin-right: 1; }
     MultigramEditor .mg-arrow { width: 4; content-align: center middle; }
     MultigramEditor .mg-target { width: 2fr; margin-right: 1; }
-    MultigramEditor .mg-case-label { width: 12; padding-left: 1; }
     MultigramEditor .mg-remove { min-width: 3; }
     MultigramEditor #mg-buttons { height: auto; align-horizontal: right; }
     MultigramEditor Button { margin-left: 1; }
@@ -1033,50 +1022,44 @@ class MultigramEditor(ListEditor):
     """
     BINDINGS = [("escape", "cancel", "Back")]
 
-    def __init__(self, entries: List[Tuple[str, bool]]) -> None:
+    def __init__(self, entries: List[str]) -> None:
         self.entries = list(entries or [])
-        super().__init__([(words, target, match_case) for (entry, match_case) in self.entries
-                          for words, target in multigram_rows([entry])])
+        super().__init__(multigram_rows(self.entries))
 
     def _blank(self) -> Any:
-        return ([], "", False)
+        return ([], "")
 
     def _is_blank(self, item: Any) -> bool:
         return not item[0]
 
     def _row(self, item: Any) -> "MultigramRow":
-        return MultigramRow(item[0], item[1], item[2])
+        return MultigramRow(item[0], item[1])
 
     def _text(self, item: Any) -> str:
         return " ".join(item[0]) + " " + item[1]
 
     def _key(self, item: Any) -> Any:
-        words = " ".join(item[0])
-        return (words, True) if item[2] else (words.lower(), False)
+        return " ".join(item[0])
 
     def _from_line(self, line: str) -> Any:
-        words, target = parse_multigram_entry(line)
-        if len(words) < 2:
-            raise ValueError(f"'{line}' is one word, and a sequence is at least two")
+        words, target = parse_sequence(line)               # refuses a line of one word
         if len(words) > MULTIGRAM_WORDS:
             raise ValueError(f"'{line}' has {len(words)} words, and no n-gram is longer than {MULTIGRAM_WORDS}")
-        return (words, target or "", False)
+        return (list(words), target or "")
 
     def _to_line(self, item: Any) -> str:
         return multigram_entry(item[0], item[1])
 
-    def _match_case(self, item: Any) -> bool:
-        return bool(item[2])
-
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Static("Combine multigrams", id="mg-title")
-            yield Static("Each row is a run of up to five tokens, as Google's files tokenize them (A.I. is "
+            yield Static("Combine sequences", id="mg-title")
+            yield Static("Each row is a run of up to five tokens, as the corpus's files tokenize them (A.I. is "
                          "A . I .), and the one token it becomes. The right-hand box shows that token: the words "
                          "joined by hyphens until you type something else, so human being gives human-being and "
-                         "A . I . gives A-.-I-. unless you make it A.I. A sequence matches whatever its "
-                         "capitalization in the data unless its row says Match case; the token is written as you "
-                         "give it here.", id="mg-note")
+                         "a . i . gives a-.-i-. unless you make it A.I. With Lowercase on, a sequence written in "
+                         "lowercase matches the words however the data capitalizes them, and one with a capital "
+                         "(New York) matches that spelling alone. The token is written as made: it is never "
+                         "lemmatized and no rule excludes it.", id="mg-note")
             yield from self._tools()
             with VerticalScroll(id="mg-rows"):
                 yield from self._first_rows()
@@ -1104,51 +1087,39 @@ class MultigramEditor(ListEditor):
                 self._note(f"'{words[0]}' is one word: a sequence needs at least two tokens, or clear the row.")
                 return
         self._sync()
-        self.dismiss([(multigram_entry(words, target), match_case) for words, target, match_case in self.items])
+        self.dismiss(list(dict.fromkeys(multigram_entry(words, target) for words, target in self.items)))
 
 
 class MultigramField(Horizontal):
-    """The Combine multigrams setting on the form: a summary and an Edit
+    """The Combine sequences setting on the form: a summary and an Edit
     button that opens :class:`MultigramEditor`. ``value`` is the list of
-    (settings entry, match case) pairs; ``lists()`` splits it into
-    combined_multigrams and combined_multigrams_case."""
+    settings entries."""
 
     class Changed(Message):
         def __init__(self, field: "MultigramField") -> None:
             super().__init__()
             self.field = field
 
-    def __init__(self, entries: Optional[List[Any]], exact: Optional[List[Any]] = None, **kwargs) -> None:
+    def __init__(self, entries: Optional[List[Any]], **kwargs) -> None:
         super().__init__(classes="mg-field", **kwargs)
-        self._entries: List[Tuple[str, bool]] = []
-        self._fill(entries, exact)
-
-    def _fill(self, entries, exact) -> None:
-        self._entries = [(str(e), False) for e in (entries or [])] + [(str(e), True) for e in (exact or [])]
+        self._entries: List[str] = [str(e) for e in (entries or [])]
 
     def compose(self) -> ComposeResult:
         yield Button("Edit…", classes="mg-edit", compact=True)
         yield Static(self.summary(), classes="mg-summary")
 
     @property
-    def value(self) -> List[Tuple[str, bool]]:
+    def value(self) -> List[str]:
         return list(self._entries)
 
-    def lists(self) -> Tuple[List[str], List[str]]:
-        """(combined_multigrams, combined_multigrams_case)."""
-        return [e for e, c in self._entries if not c], [e for e, c in self._entries if c]
-
-    def set_value(self, entries: Optional[List[Any]], exact: Optional[List[Any]] = None) -> None:
-        self._fill(entries, exact)
+    def set_value(self, entries: Optional[List[Any]]) -> None:
+        self._entries = [str(e) for e in (entries or [])]
         self.query_one(".mg-summary", Static).update(self.summary())
 
     def summary(self) -> str:
         if not self._entries:
             return "(none)"
-        shown = []
-        for entry, match_case in self._entries:
-            for words, target in multigram_rows([entry]):
-                shown.append(f"{' '.join(words)} -> {target or '-'.join(words)}" + (" (case)" if match_case else ""))
+        shown = [f"{' '.join(words)} -> {target or '-'.join(words)}" for words, target in multigram_rows(self._entries)]
         text = "; ".join(shown)
         n = len(self._entries)
         head = f"{n} sequence{'s' if n != 1 else ''}: "
@@ -1158,7 +1129,7 @@ class MultigramField(Horizontal):
     def _edit(self, event: Button.Pressed) -> None:
         event.stop()
 
-        def done(entries: Optional[List[Tuple[str, bool]]]) -> None:
+        def done(entries: Optional[List[str]]) -> None:
             if entries is not None:
                 self._entries = list(entries)
                 self.query_one(".mg-summary", Static).update(self.summary())
@@ -1168,23 +1139,22 @@ class MultigramField(Horizontal):
 
 
 class KeepRow(Horizontal):
-    """One always-keep entry: the spelling, and whether its case must match."""
+    """One token kept as written."""
 
-    def __init__(self, token: str, match_case: bool, **kwargs) -> None:
+    def __init__(self, token: str, **kwargs) -> None:
         super().__init__(classes="keep-row", **kwargs)
-        self._token, self._case = token, match_case
+        self._token = token
         self.removed = False
 
     def compose(self) -> ComposeResult:
-        yield Input(value=self._token, classes="keep-token", compact=True, placeholder="token as spelled in the data")
-        yield Switch(value=self._case, classes="keep-case")
-        yield Label("Match case", classes="keep-case-label")
+        yield Input(value=self._token, classes="keep-token", compact=True,
+                    placeholder="token as it should appear in the database")
         yield Button("✕", classes="keep-remove", compact=True)
 
-    def entry(self) -> Tuple[str, bool]:
-        if not self.query(".keep-token"):                       # its boxes do not exist yet: as it was made
-            return self._token, self._case
-        return self.query_one(".keep-token", Input).value.strip(), bool(self.query_one(".keep-case", Switch).value)
+    def entry(self) -> str:
+        if not self.query(".keep-token"):                       # its box does not exist yet: as it was made
+            return self._token
+        return self.query_one(".keep-token", Input).value.strip()
 
     @on(Button.Pressed, ".keep-remove")
     def _remove(self, event: Button.Pressed) -> None:
@@ -1194,8 +1164,8 @@ class KeepRow(Horizontal):
 
 
 class KeepListEditor(ListEditor):
-    """The tokens Filter keeps whatever its rules say, a row each. Dismisses
-    with (token, match case) pairs, or None on Cancel."""
+    """The tokens Prepare keeps as written, a row each. Dismisses with the
+    tokens, or None on Cancel."""
 
     CSS_PREFIX = "keep"
     NOUNS = ("token", "tokens")
@@ -1211,7 +1181,6 @@ class KeepListEditor(ListEditor):
     KeepListEditor #keep-rows { height: auto; max-height: 24; }
     KeepListEditor .keep-row { height: auto; margin-bottom: 1; }
     KeepListEditor .keep-token { width: 1fr; margin-right: 2; }
-    KeepListEditor .keep-case-label { width: 12; padding-left: 1; }
     KeepListEditor .keep-remove { min-width: 3; }
     KeepListEditor #keep-buttons { height: auto; align-horizontal: right; }
     KeepListEditor Button { margin-left: 1; }
@@ -1223,48 +1192,43 @@ class KeepListEditor(ListEditor):
     """
     BINDINGS = [("escape", "cancel", "Back")]
 
-    def __init__(self, entries: List[Tuple[str, bool]], handed: Optional[List[str]] = None) -> None:
-        self.entries = list(entries or [])
-        self.handed = list(handed or [])
+    def __init__(self, entries: List[str]) -> None:
+        self.entries = [str(e) for e in (entries or [])]
         super().__init__(self.entries)
 
     def _blank(self) -> Any:
-        return ("", False)
+        return ""
 
     def _is_blank(self, item: Any) -> bool:
-        return not item[0]
+        return not item
 
     def _row(self, item: Any) -> "KeepRow":
-        return KeepRow(item[0], item[1])
+        return KeepRow(item)
 
     def _text(self, item: Any) -> str:
-        return item[0]
+        return item
 
     def _key(self, item: Any) -> Any:
-        return (item[0], True) if item[1] else (item[0].lower(), False)
+        return item
 
     def _from_line(self, line: str) -> Any:
         if len(line.split()) != 1:
             raise ValueError(f"'{line}' has a space, and a token is one word")
-        return (line, False)
+        return line
 
     def _to_line(self, item: Any) -> str:
-        return item[0]
-
-    def _match_case(self, item: Any) -> bool:
-        return bool(item[1])
+        return item
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Static("Always keep", id="keep-title")
-            note = ("A token on this list is kept whatever the other rules say: the vocabulary, letters only, "
-                    "length and stopwords. It is matched by its spelling in the data, whatever its capitalization "
-                    "unless Match case is on (AI keeps AI and not ai), and is then lowercased and lemmatized like "
-                    "the rest, so list every spelling you want kept: woman does not keep women.")
-            if self.handed:
-                note += (f" Kept without listing, from the acquire run that combined them: "
-                         f"{', '.join(self.handed)}.")
-            yield Static(note, id="keep-note")
+            yield Static("Keep as written", id="keep-title")
+            yield Static("Write each token as it should appear in the database. No transform changes it and no "
+                         "rule excludes it, the vocabulary size included. boys keeps the plural apart from boy: "
+                         "boys, Boys and BOYS all become boys (with Lowercase on). Boys keeps that capitalized "
+                         "spelling alone. boy leaves boys to become boy as usual, and guarantees boy its place. "
+                         "A token is kept when its spelling in the data is the entry, when it is the entry "
+                         "but for capitals (a lowercase entry, Lowercase on), or when the transforms turn it "
+                         "into the entry.", id="keep-note")
             yield from self._tools()
             with VerticalScroll(id="keep-rows"):
                 yield from self._first_rows()
@@ -1287,76 +1251,59 @@ class KeepListEditor(ListEditor):
     @on(Button.Pressed, "#keep-ok")
     def _ok(self) -> None:
         for _, row in self._shown:                              # checked before the rows are read back,
-            token = row.entry()[0]                              # so that the one at fault is still on screen
+            token = row.entry()                                 # so that the one at fault is still on screen
             if " " in token and not row.removed:
-                self._note(f"'{token}' has a space: a token is one word (combine words at the Acquire stage).")
+                self._note(f"'{token}' has a space: a token is one word (to make one of several, use Combine "
+                           f"sequences).")
                 return
         self._sync()
         self.dismiss(list(dict.fromkeys(self.items)))
 
 
 class KeepListField(Horizontal):
-    """The Always keep setting on the form: a summary and an Edit button
-    that opens :class:`KeepListEditor`. ``value`` is the list of (token,
-    match case) pairs; ``lists()`` splits it into the two settings."""
+    """The Keep as written setting on the form: a summary and an Edit
+    button that opens :class:`KeepListEditor`. ``value`` is the list of
+    tokens."""
 
     class Changed(Message):
         def __init__(self, field: "KeepListField") -> None:
             super().__init__()
             self.field = field
 
-    def __init__(self, plain: Optional[List[Any]], exact: Optional[List[Any]], **kwargs) -> None:
+    def __init__(self, entries: Optional[List[Any]], **kwargs) -> None:
         super().__init__(classes="keep-field", **kwargs)
-        self._entries: List[Tuple[str, bool]] = []
-        self.handed: List[str] = []
-        self._fill(plain, exact)
-
-    def _fill(self, plain, exact) -> None:
-        self._entries = [(str(t), False) for t in (plain or [])] + [(str(t), True) for t in (exact or [])]
+        self._entries: List[str] = [str(t) for t in (entries or [])]
 
     def compose(self) -> ComposeResult:
         yield Button("Edit…", classes="keep-edit", compact=True)
         yield Static(self.summary(), classes="keep-summary")
 
     @property
-    def value(self) -> List[Tuple[str, bool]]:
+    def value(self) -> List[str]:
         return list(self._entries)
 
-    def lists(self) -> Tuple[List[str], List[str]]:
-        """(always_include, always_include_case)."""
-        return [t for t, c in self._entries if not c], [t for t, c in self._entries if c]
-
-    def set_value(self, plain: Optional[List[Any]], exact: Optional[List[Any]]) -> None:
-        self._fill(plain, exact)
+    def set_value(self, entries: Optional[List[Any]]) -> None:
+        self._entries = [str(t) for t in (entries or [])]
         self.query_one(".keep-summary", Static).update(self.summary())
 
-    def set_handed(self, tokens: List[str]) -> None:
-        if tokens != self.handed:
-            self.handed = list(tokens)
-            self.query_one(".keep-summary", Static).update(self.summary())
-
     def summary(self) -> str:
-        parts = [t + (" (case)" if c else "") for t, c in self._entries]
-        if not parts and not self.handed:
+        if not self._entries:
             return "(none)"
-        n = len(parts)
-        head = f"{n} token{'s' if n != 1 else ''}: " if parts else ""
-        text = head + ", ".join(parts)
-        if self.handed:
-            text += ("; " if parts else "") + f"plus from Acquire: {', '.join(self.handed)}"
+        n = len(self._entries)
+        text = f"{n} token{'s' if n != 1 else ''}: " + ", ".join(self._entries)
         return text if len(text) <= 90 else text[:89] + "…"
 
     @on(Button.Pressed, ".keep-edit")
     def _edit(self, event: Button.Pressed) -> None:
         event.stop()
 
-        def done(entries: Optional[List[Tuple[str, bool]]]) -> None:
+        def done(entries: Optional[List[str]]) -> None:
             if entries is not None:
                 self._entries = list(entries)
                 self.query_one(".keep-summary", Static).update(self.summary())
                 self.post_message(self.Changed(self))
 
-        self.app.push_screen(KeepListEditor(self._entries, self.handed), done)
+        self.app.push_screen(KeepListEditor(self._entries), done)
 
 
 class LexichronApp(App):
@@ -1378,6 +1325,8 @@ class LexichronApp(App):
     #corpus-dir-bar Label, #corpus-bar Label { width: auto; margin-right: 1; color: $text-muted; }
     #corpus-dir-bar #corpus-root { width: 1fr; }
     #corpus-dir-bar #corpus-new { margin-left: 1; }
+    #corpus-dir-bar #update-button { margin-left: 1; display: none; }
+    #corpus-dir-bar #update-button.available { display: block; }
     #corpus-bar Select { margin-right: 2; }
     #corpus-bar #pick-corpus { width: 24; }
     #corpus-bar #pick-release { width: 16; }
@@ -1641,6 +1590,8 @@ class LexichronApp(App):
                                    suggestion=suggested_root(),
                                    fallback="corpus directory, e.g. /scratch/<you>/NLP_corpora/Google_Books")
                 yield Button("New corpus", id="corpus-new", compact=True)
+                # Shown when a newer release exists and the launcher that started the UI can install it.
+                yield Button("Update", id="update-button", compact=True, variant="warning")
             # One dropdown per part of a corpus's identity, each listing what exists given
             # the ones to its left; a part with one value is shown as text. The last is the
             # treatment: the raw corpus (Acquire's), each treatment, and New treatment.
@@ -1881,13 +1832,9 @@ class LexichronApp(App):
                 w = Select(opts, value=val, allow_blank=True, id=wid, compact=True,
                            prompt="(ensembles of this corpus)")
             elif f.kind == "multigrams":
-                exact = (self.config.get(_yaml_section(section)) or {}).get("combined_multigrams_case")
-                w = MultigramField(list(current) if isinstance(current, (list, tuple, set)) else [],
-                                   list(exact) if isinstance(exact, (list, tuple, set)) else [], id=wid)
+                w = MultigramField(list(current) if isinstance(current, (list, tuple, set)) else [], id=wid)
             elif f.kind == "keeplist":
-                exact = (self.config.get(_yaml_section(section)) or {}).get("always_include_case")
-                w = KeepListField(list(current) if isinstance(current, (list, tuple, set)) else [],
-                                  list(exact) if isinstance(exact, (list, tuple, set)) else [], id=wid)
+                w = KeepListField(list(current) if isinstance(current, (list, tuple, set)) else [], id=wid)
             elif f.kind == "range":
                 lo, hi = ("", "")
                 if isinstance(current, (list, tuple)) and len(current) == 2:
@@ -1982,6 +1929,8 @@ class LexichronApp(App):
 
     def on_mount(self) -> None:
         self.query_one("#corpus-block").border_title = "Corpus"
+        if releases.can_update():
+            self._check_release()
         self._show_stage(self.stage)
         self.query_one(f"#stage-btn-{self.stage}", Button).focus()   # initial focus on the lit button
         jobs = self.query_one("#jobs", DataTable)
@@ -2008,7 +1957,7 @@ class LexichronApp(App):
         if self._needs_treatment(self.stage):    # opened on a later stage of a raw corpus: that is Acquire's
             self._show_stage("acquire")
         elif self.stage == "acquire" and (self.config.get("corpus") or {}).get("treatment"):
-            self._show_stage("filter")           # a treatment's file opened on Acquire, which is the corpus's
+            self._show_stage("prepare")           # a treatment's file opened on Acquire, which is the corpus's
         self._refresh_corpus_list()
         self._refresh_preview()
         self.refresh_jobs()
@@ -2073,13 +2022,9 @@ class LexichronApp(App):
             had = self.config.get(_yaml_section(sec.name)) or {}
             for f in sec.fields:
                 w = self.query_one(f"#f-{sec.name}-{f.name}")
-                if f.kind in ("keeplist", "multigrams"):       # one widget, two settings
-                    plain, exact = w.lists()
-                    key = "always_include" if f.kind == "keeplist" else "combined_multigrams"
-                    if plain:
-                        vals[key] = plain
-                    if exact:
-                        vals[key + "_case"] = exact
+                if f.kind in ("keeplist", "multigrams"):       # a list, written when it has entries
+                    if w.value:
+                        vals[f.name] = w.value
                     continue
                 try:
                     if f.kind == "range":
@@ -2146,16 +2091,18 @@ class LexichronApp(App):
             self._refresh_train_summary(kwargs)
         if self.stage == "measure":
             self._refresh_measure_summary(kwargs)
-        if self.stage == "filter":
-            self._refresh_handed_tokens(kwargs)
-            self._refresh_filter_defaults()
+        if self.stage == "prepare":
+            self._refresh_prepare_defaults()
 
-    def _refresh_filter_defaults(self) -> None:
-        """Say what a blank means for the corpus at hand. Three of Filter's
-        settings default by what the records are: single tokens (1-grams, a
-        Davies corpus's tokens) are filtered into a vocabulary and not
-        pivoted; text (longer n-grams, sentences) the other way round. The
-        blank fields show which, instead of a bare "(default)"."""
+    def _refresh_prepare_defaults(self) -> None:
+        """Show the Prepare form for the corpus at hand. Single tokens
+        (1-grams, a Davies corpus's tokens) are prepared into the
+        vocabulary: the frequency rule applies, and there are no sequences
+        to combine and no vocabulary to hold them to. Text (longer n-grams,
+        sentences) is the other way round, and takes its list of tokens
+        kept as written from the vocabulary it is held to. The settings
+        that do nothing for the corpus in view are not shown; a list the
+        settings file holds all the same stays in view."""
         corpus = self.config.get("corpus") or {}
         if self._source() == "davies":
             tokens: Optional[bool] = str(corpus.get("unit") or "sentences") == "tokens"
@@ -2164,50 +2111,30 @@ class LexichronApp(App):
                 tokens = int(corpus["ngram_size"]) == 1
             except (KeyError, TypeError, ValueError):
                 tokens = None                               # no corpus chosen yet
-        for name, on_for_tokens in (("output_vocabulary", True), ("pivot", False)):
-            try:
-                w = self.query_one(f"#f-filter-{name}", Select)
-            except Exception:
-                continue
-            w.prompt = "(default)" if tokens is None else \
-                f"(default: {'yes' if tokens == on_for_tokens else 'no'})"
         try:
-            self.query_one("#f-filter-min_context_tokens", Input).placeholder = \
+            self.query_one("#f-prepare-pivot", Select).prompt = "(default)" if tokens is None else \
+                f"(default: {'no' if tokens else 'yes'})"
+            self.query_one("#f-prepare-min_context_tokens", Input).placeholder = \
                 "(number, optional)" if tokens is None else f"(default: {1 if tokens else 2})"
         except Exception:
             pass
-        # The part that does nothing for the corpus in view is not shown: single tokens are
-        # not filtered against a vocabulary (they are what one is built from), and text does
-        # not build one. A settings file that asks for it all the same keeps it in view.
-        flt = self.config.get("filter") or {}
-        against = tokens is not True or bool(flt.get("vocabulary")) or bool(flt.get("no_vocabulary"))
-        builds = tokens is not False or flt.get("output_vocabulary") is True
+        prep = self.config.get("prepare") or {}
+        own_vocabulary = bool(prep.get("vocabulary")) or bool(prep.get("no_vocabulary"))
+        hidden = {"combine": tokens is True and not prep.get("combine"),
+                  "vocabulary": tokens is True,                  # refused for single tokens: they make one
+                  "no_vocabulary": tokens is True,
+                  "vocabulary_size": tokens is False,
+                  "vocabulary_year_range": tokens is False}
         try:
-            for key in ("vocabulary", "no_vocabulary"):
-                self.query_one(f"#row-filter-{key}").set_class(not against, "not-applicable")
-                for helpline in self.query(f"#help-filter-{key}"):
-                    helpline.set_class(not against, "not-applicable")
-            self.query_one("#group-filter-vocabulary").set_class(not builds, "not-applicable")
+            for key, off in hidden.items():
+                self.query_one(f"#row-prepare-{key}").set_class(off, "not-applicable")
+                for helpline in self.query(f"#help-prepare-{key}"):
+                    helpline.set_class(off, "not-applicable")
+            # the list is the vocabulary's: text held to this treatment's 1-grams has none of its own
+            self.query_one("#group-prepare-keep").set_class(
+                tokens is False and not own_vocabulary and not prep.get("keep"), "not-applicable")
         except Exception:
             pass
-
-    def _refresh_handed_tokens(self, kwargs: Dict[str, Any]) -> None:
-        """Tell the Always keep field which tokens the acquire run combined,
-        read from the raw database's provenance record, so the form shows
-        what Filter keeps without being told."""
-        try:
-            from lexichron.stages.filter import combined_tokens_from_acquire
-            if kwargs.get("source") == "davies":
-                raw = corpus_layout(kwargs["db_path_stub"], None, None, kwargs["repo_corpus_id"], source="davies",
-                                    unit=str(kwargs.get("unit") or "sentences")).raw_db
-            else:
-                raw = corpus_layout(kwargs["db_path_stub"], int(kwargs["ngram_size"]),
-                                    kwargs["repo_release_id"], kwargs["repo_corpus_id"]).raw_db
-            handed = combined_tokens_from_acquire(raw)
-        except (KeyError, TypeError, ValueError):
-            handed = []
-        for w in self.query(KeepListField):
-            w.set_handed(handed)
 
     def _refresh_measure_summary(self, kwargs: Dict[str, Any]) -> None:
         """Under the measure form: what would be measured, in one line."""
@@ -2606,7 +2533,7 @@ class LexichronApp(App):
         base = entries.get(PICK_RAW)
         treatments: List[Tuple[str, str]] = []
         if base is not None:
-            if has_own_output(base):             # filtered before treatments, or without one from the command line
+            if has_own_output(base):             # prepared before treatments, or without one from the command line
                 treatments.append((f"(unnamed) · {short_state(base)}", PICK_RAW))
             else:
                 treatments.append(("raw corpus" if base.database else "raw corpus · nothing acquired yet", PICK_RAW))
@@ -2652,7 +2579,7 @@ class LexichronApp(App):
     def _needs_treatment(self, stage: str, info: Optional[CorpusInfo] = None) -> bool:
         """Whether ``stage`` cannot work on the corpus in view because it is
         the raw corpus: in the UI every stage after Acquire works on a named
-        treatment. A corpus filtered without one (before treatments, or from
+        treatment. A corpus prepared without one (before treatments, or from
         the command line) is left as it is, and so is one with nothing
         acquired: there is no raw corpus to treat yet, and its settings for
         the later stages can still be looked at."""
@@ -2675,7 +2602,7 @@ class LexichronApp(App):
 
     def _enter_treatment(self, name: str, stage: str) -> None:
         """Open treatment ``name`` of the corpus in view on ``stage`` (or on
-        Filter when it has not got that far), creating it if it is new."""
+        Prepare when it has not got that far), creating it if it is new."""
         info = self._current_info(treatment=name)
         if info is None:
             return
@@ -2689,7 +2616,7 @@ class LexichronApp(App):
     def _vocabulary_first(base: CorpusInfo) -> str:
         if base.source == "davies" and base.unit != "tokens" or base.source == "ngrams" and base.ngram_size > 1:
             what = "tokens" if base.source == "davies" else "1-grams"
-            return (f" Its n-grams are filtered against the vocabulary of the same treatment of the {what}: "
+            return (f" Its n-grams are held to the vocabulary of the same treatment of the {what}: "
                     f"make that one first, under the same name.")
         return ""
 
@@ -2698,14 +2625,14 @@ class LexichronApp(App):
         stage buttons are live: a stage needs what the one before it made."""
         info = self._current_info()
         line = f"Corpus: {info.label}  ({info.dir})" if info else "Corpus: none chosen (use the corpus bar above)"
-        self.query_one("#corpus-block").border_subtitle = corpus_notice(info, self._needs_treatment("filter", info))
+        self.query_one("#corpus-block").border_subtitle = corpus_notice(info, self._needs_treatment("prepare", info))
         self.query_one("#corpus-line", Static).update(line)
         pre = stage_prerequisites(info)
-        if self._needs_treatment("filter", info):
+        if self._needs_treatment("prepare", info):
             # the raw corpus: the later stages are a treatment's, and pressing one asks which
             ask = ("works on a treatment of this corpus: asks which" if info.treatments else
                    "works on a treatment of this corpus: asks for a name")
-            pre = {name: (None if name == "acquire" or name == "filter" or info.treatments else why)
+            pre = {name: (None if name == "acquire" or name == "prepare" or info.treatments else why)
                    for name, why in pre.items()}
             tips = {name: ask for name in pre if name != "acquire" and not pre[name]}
         else:
@@ -2789,6 +2716,39 @@ class LexichronApp(App):
         if info is not None:
             self._open_corpus(info)
 
+    @work(thread=True, group="release", exclusive=True)
+    def _check_release(self) -> None:
+        """Ask (at most once a day) whether a newer release exists."""
+        release = releases.latest_release()
+        if release and releases.is_newer(release.version, __version__):
+            self.call_from_thread(self._offer_release, release)
+
+    def _offer_release(self, release: "releases.Release") -> None:
+        self._release = release
+        button = self.query_one("#update-button", Button)
+        button.label = f"Update to {release.version}"
+        button.add_class("available")
+
+    @on(Button.Pressed, "#update-button")
+    def _update_pressed(self) -> None:
+        release = getattr(self, "_release", None)
+        if release is None:
+            return
+        rerun = releases.needs_rerun(release.version, __version__)
+
+        def answered(go: Optional[bool]) -> None:
+            if go:
+                # The launcher installs the release and opens the UI again: an image cannot replace itself.
+                self.exit(return_code=releases.UPDATE_EXIT)
+
+        self.push_screen(Confirm(f"Update to lexichron {release.version}",
+                                 releases.describe(release, __version__)
+                                 + "\n\nThe UI closes, the new image is downloaded in this terminal (about 4 GB), "
+                                   "and the UI opens again. Running and queued jobs keep the image they were "
+                                   "written for. Unsaved changes to the form are lost.",
+                                 f"Install {release.version} and restart", "Not now",
+                                 severity="error" if rerun else "warning"), answered)
+
     @on(Button.Pressed, "#corpus-new")
     def _corpus_new_pressed(self) -> None:
         root = self.query_one("#corpus-root", Input).value.strip()
@@ -2807,7 +2767,7 @@ class LexichronApp(App):
 
     def _start_new_treatment(self, name: str) -> None:
         """Create treatment ``name`` of the corpus in view and open it on
-        Filter, where a treatment begins. Its settings file is written at
+        Prepare, where a treatment begins. Its settings file is written at
         once (that is what makes the treatment exist): a copy of the
         settings in view when those are a treatment's, without Acquire's,
         which are the corpus's."""
@@ -2815,7 +2775,7 @@ class LexichronApp(App):
         if info is None:
             return
         if info.dir.is_dir():
-            self._open_corpus(info, stage="filter")
+            self._open_corpus(info, stage="prepare")
             self._refresh_preview()
             self.notify(f"Treatment {name} exists already; opened it")
             return
@@ -2827,9 +2787,9 @@ class LexichronApp(App):
         cfg = {k: (dict(v) if isinstance(v, dict) else v) for k, v in cfg.items() if k != "acquire"}
         cfg.setdefault("corpus", {})["treatment"] = name
         self._write_settings(cfg, info.dir / SETTINGS_FILENAME)
-        self._open_corpus(self._current_info(treatment=name) or info, stage="filter")
+        self._open_corpus(self._current_info(treatment=name) or info, stage="prepare")
         self._refresh_preview()
-        self.notify(f"New treatment {name}: set its Filter settings, then Run or Submit")
+        self.notify(f"New treatment {name}: set its Prepare settings, then Run or Submit")
 
     def _start_new_corpus(self, ident: Dict[str, Any]) -> None:
         info = corpus_info(ident["db_path_stub"], ident.get("release"), ident["name"], ident.get("ngram_size"),
@@ -2881,7 +2841,7 @@ class LexichronApp(App):
         if pre.get(wanted):
             wanted = next(name for name in STAGES if not pre.get(name))
         if info.treatment and wanted == "acquire":
-            wanted = "filter"               # and Acquire is the raw corpus's: a treatment begins at Filter
+            wanted = "prepare"               # and Acquire is the raw corpus's: a treatment begins at Prepare
         self._show_stage(wanted)
         self._refresh_preview()
 
@@ -2898,13 +2858,7 @@ class LexichronApp(App):
                         sec.name != self._form_of("acquire", self._source(cfg)):
                     vals = {}                                  # the other kind's form: back to its defaults
                 for f in sec.fields:
-                    if f.kind == "keeplist":                   # two settings, one widget
-                        self._set_field_widget(sec.name, f, (vals.get("always_include"), vals.get("always_include_case")))
-                    elif f.kind == "multigrams":
-                        self._set_field_widget(sec.name, f, (vals.get("combined_multigrams"),
-                                                             vals.get("combined_multigrams_case")))
-                    else:
-                        self._set_field_widget(sec.name, f, vals.get(f.name, f.default))
+                    self._set_field_widget(sec.name, f, vals.get(f.name, f.default))
         finally:
             self._populating = False
         if getattr(self, "_submit_ready", False):
@@ -2939,14 +2893,8 @@ class LexichronApp(App):
                 lo, hi = str(value[0]), str(value[1])
             w.value = lo
             self.query_one(f"{wid}-end").value = hi
-        elif f.kind == "multigrams":
-            plain, exact = value if isinstance(value, tuple) and len(value) == 2 else (value, None)
-            w.set_value(list(plain) if isinstance(plain, (list, tuple, set)) else [],
-                        list(exact) if isinstance(exact, (list, tuple, set)) else [])
-        elif f.kind == "keeplist":
-            plain, exact = value if isinstance(value, tuple) and len(value) == 2 else (value, None)
-            w.set_value(list(plain) if isinstance(plain, (list, tuple, set)) else [],
-                        list(exact) if isinstance(exact, (list, tuple, set)) else [])
+        elif f.kind in ("multigrams", "keeplist"):
+            w.set_value(list(value) if isinstance(value, (list, tuple, set)) else [])
         else:
             w.value = _to_widget_text(value)
 
@@ -3546,7 +3494,7 @@ class LexichronApp(App):
     def _set_inspect_candidates(self, corpus_dir: Optional[Path], found: List[Tuple[str, str]]) -> None:
         """Show ``found`` in the Database selector, keeping the choice if it
         is still there. The list was built once per corpus, so a database or
-        a vocabulary that a run wrote afterwards (the usual case: Filter
+        a vocabulary that a run wrote afterwards (the usual case: Prepare
         finishes while the corpus is open) never appeared in it; it is now
         rebuilt whenever what the directory holds changes."""
         if corpus_dir == self._inspect_dir and found == getattr(self, "_inspect_listed", None):
@@ -3811,5 +3759,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help=f"settings YAML file to open (default: the {SETTINGS_FILENAME} beside the database)")
     parser.add_argument("--stage", default="acquire", choices=sorted(STAGES))
     args = parser.parse_args(argv)
-    LexichronApp(args.project, args.stage).run()
-    return 0
+    app = LexichronApp(args.project, args.stage)
+    app.run()
+    return app.return_code or 0

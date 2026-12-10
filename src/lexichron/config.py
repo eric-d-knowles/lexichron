@@ -32,6 +32,10 @@ import yaml
 __all__ = ["ConfigError", "load_project", "apply_overrides", "build_call", "expand_directory", "corpus_source"]
 
 
+# The sections a project file may hold: the corpus, one per stage, and the Slurm settings.
+SECTIONS = ("corpus", "acquire", "prepare", "tune", "train", "measure", "slurm")
+
+
 class ConfigError(ValueError):
     """A problem with a project file or a command-line override."""
 
@@ -50,54 +54,12 @@ def load_project(path: str | Path) -> Dict[str, Any]:
     if not isinstance(data, dict):
         raise ConfigError(f"{path}: top level must be a mapping of sections")
     for name, section in data.items():
+        if name not in SECTIONS:
+            # A section no stage reads would be ignored, and the stage would run on its
+            # defaults without a word: a misspelled name must fail here instead.
+            raise ConfigError(f"{path}: unknown section '{name}' (expected one of {', '.join(SECTIONS)})")
         if section is not None and not isinstance(section, dict):
             raise ConfigError(f"{path}: section '{name}' must be a mapping")
-    return _migrate(data)
-
-
-# Keys that moved between sections in earlier versions, as (old section, key)
-# -> new section. Files written by those versions keep loading; the UI saves
-# them in the new place.
-_MOVED_KEYS = {("acquire", "ngram_size"): "corpus", ("filter", "ngram_size"): "corpus",
-               ("tune", "ngram_size"): "corpus"}
-
-
-# Keys that no longer exist: dropped on load (the behaviour they selected
-# is now the only one), so files written by earlier versions still run.
-_DROPPED_KEYS = {("filter", "smart_partitioning"), ("filter", "samples_per_worker"), ("filter", "work_units")}
-
-# Keys renamed within their section, as (section, old key) -> new key: the
-# setting is the same, the name grew with what it does.
-_RENAMED_KEYS = {("acquire", "combined_bigrams"): "combined_multigrams",
-                 ("acquire", "bigram_case_sensitive"): "multigram_case_sensitive",
-                 # the corpus's identifier (eng-us, eng-fiction) was called its language, which it is
-                 # not always, and which a corpus from another source (COHA) is not at all
-                 ("corpus", "language"): "name"}
-
-
-def _migrate(data: Dict[str, Any]) -> Dict[str, Any]:
-    for (old_section, key), new_section in _MOVED_KEYS.items():
-        section = data.get(old_section)
-        if isinstance(section, dict) and key in section:
-            value = section.pop(key)
-            target = data.setdefault(new_section, None) or {}
-            target.setdefault(key, value)
-            data[new_section] = target
-    for (section_name, old_key), new_key in _RENAMED_KEYS.items():
-        section = data.get(section_name)
-        if isinstance(section, dict) and old_key in section:
-            section.setdefault(new_key, section.pop(old_key))
-    # The global case switch for combined multigrams became a per-sequence
-    # choice: a file that had it on wanted every sequence matched as written.
-    acquire = data.get("acquire")
-    if isinstance(acquire, dict) and "multigram_case_sensitive" in acquire:
-        if acquire.pop("multigram_case_sensitive") and acquire.get("combined_multigrams"):
-            moved = list(acquire.pop("combined_multigrams"))
-            acquire["combined_multigrams_case"] = list(acquire.get("combined_multigrams_case") or []) + moved
-    for section_name, key in _DROPPED_KEYS:
-        section = data.get(section_name)
-        if isinstance(section, dict):
-            section.pop(key, None)
     return data
 
 
@@ -113,7 +75,6 @@ def apply_overrides(config: Dict[str, Any], overrides: list[str]) -> Dict[str, A
         if len(parts) != 2 or not all(parts):
             raise ConfigError(f"override key must be section.key: {dotted}")
         section, key = parts
-        key = _RENAMED_KEYS.get((section, key), key)        # --set corpus.language=eng still means the corpus
         try:
             value = yaml.safe_load(raw)
         except yaml.YAMLError as exc:

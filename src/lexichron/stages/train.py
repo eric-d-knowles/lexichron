@@ -37,7 +37,7 @@ from lexichron.arrays import array_task as _array_task
 from lexichron.resources import available_cpus
 from lexichron.training import axis, benchmarks, stability
 from lexichron.training.corpus import UNK_MODES, CorpusStats, study_years, write_corpus
-from ngramprep.ngram_filter.year_binning import get_bin_start
+from ngramprep.ngram_prepare.year_binning import get_bin_start
 from lexichron.training.ensemble import (RESAMPLINGS, ReplicaTask, plan_replicas, projection_cube,
                                          resample_seed, variance_components)
 from lexichron.training.grid import AXIS_BY_NAME, Cell
@@ -100,7 +100,7 @@ def train_models(
         repo_corpus_id: Corpus identifier (e.g., "eng-us")
         db_path_stub: Base directory of the corpora
         years: The study period, [first, last]: every year of it with data
-            in the database gets an ensemble. A database filtered into year
+            in the database gets an ensemble. A database prepared with year
             bins holds each bin under its first year; every bin the period
             touches gets one (1968-2009 in five-year bins: 1965 ... 2005)
         vector_size: Dimensions of the vectors
@@ -155,15 +155,15 @@ def train_models(
             A Davies corpus has no ngram_size or repo_release_id (pass None).
         unit: For a Davies corpus, ``sentences``: models are trained on its
             running text (its tokens exist to give the vocabulary).
-        treatment: The named version of the filtered corpus to train on (see the
-            filter stage): its pivoted database is read, and the ensemble is
+        treatment: The named version of the prepared corpus to train on (see the
+            Prepare stage): its pivoted database is read, and the ensemble is
             written under ``treatments/<treatment>/models/``. None: the
             corpus directory's own.
     """
     layout = training_layout(db_path_stub, ngram_size, repo_release_id, repo_corpus_id, source, unit, treatment)
     db_path = layout.training_db
     if not db_path.is_dir():
-        raise FileNotFoundError(f"pivoted database not found: {db_path} (run the filter stage first)")
+        raise FileNotFoundError(f"pivoted database not found: {db_path} (run the Prepare stage first)")
     if unk_mode not in UNK_MODES:
         raise ValueError(f"unk_mode must be one of {UNK_MODES}")
     if resampling not in RESAMPLINGS:
@@ -245,7 +245,7 @@ def train_models(
     progress = ProgressReporter(progress_path, stage="train", db_path=out_dir, log_path=log_file,
                                 unit_label="models", inputs=inputs)
 
-    # a database filtered with year bins holds each bin under its first year
+    # a database prepared with year bins holds each bin under its first year
     step, all_years = study_years(str(db_path), first, last)
     skipped = len(range(get_bin_start(first, step), last + 1, step)) - len(all_years)
     if not all_years:

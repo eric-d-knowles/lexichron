@@ -5,7 +5,7 @@ The rule is tested on small hand-made tables (no model needed), then against
 the English model's own tables where it is installed."""
 import pytest
 
-from ngramprep.ngram_filter.lemmatizer import CachedSpacyLemmatizer, SpacyLemmatizer
+from ngramprep.ngram_prepare.lemmatizer import CachedSpacyLemmatizer, SpacyLemmatizer
 
 
 def _made(lookup, tables, use_tags=True):

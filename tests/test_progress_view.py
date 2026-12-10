@@ -33,7 +33,7 @@ def test_summarize_running_with_eta():
     assert s["eta_s"] == 1500 and not s["stale"]
     assert s["headline"] == "running job 123 on cs001 · 4/14 files (29%)"
     assert "6,000,000 entries" in s["detail"] and "about 25m00s left" in s["detail"]
-    # a filter run counts work units and reports scanned/kept
+    # a prepare run counts work units and reports scanned/kept
     doc2, _ = _doc(unit_label="work units", counters={"scanned": 1000, "kept": 250}, uncompressed_bytes=0)
     s2 = summarize(doc2, now)
     assert "4/14 work units" in s2["headline"] and "1,000 scanned, 250 kept (25.0%)" in s2["detail"]
@@ -181,9 +181,9 @@ def test_long_phase_heartbeat_keeps_updated_fresh(tmp_path):
     assert read_progress(p)["state"] == "done"
 
 
-def test_filter_runs_describe_work_units_not_files():
+def test_prepare_runs_describe_work_units_not_files():
     from lexichron.ui.progress_view import summarize
-    doc = {"stage": "filter", "state": "running", "unit_label": "work units", "files_total": 80,
+    doc = {"stage": "prepare", "state": "running", "unit_label": "work units", "files_total": 80,
            "files_done": 10, "entries_written": 1000, "started": "2026-10-12T00:00:00+00:00",
            "updated": "2026-10-12T00:01:00+00:00", "current": ["u1", "u2", "u3"],
            "phases": {"parsing": 2, "parsed": 1}}
@@ -196,23 +196,27 @@ def test_inputs_line_names_the_vocabulary_in_use():
     from lexichron.ui.progress_view import summarize
     import datetime
     now = datetime.datetime.fromisoformat("2026-10-12T00:01:00+00:00")
-    base = {"stage": "filter", "state": "running", "unit_label": "work units", "files_total": 8,
+    base = {"stage": "prepare", "state": "running", "unit_label": "work units", "files_total": 8,
             "files_done": 1, "entries_written": 10, "started": "2026-10-12T00:00:00+00:00",
             "updated": "2026-10-12T00:01:00+00:00"}
-    s = summarize(dict(base, inputs={"source": "/c/5grams.db", "vocabulary": "/c/1grams_processed.db/whitelist.txt",
-                                     "always_include": "he, she"}), now=now, job_gone=False)
-    assert s["inputs_text"] == ("Source: /c/5grams.db  ·  Vocabulary: /c/1grams_processed.db/whitelist.txt"
-                                "  ·  Always keep: he, she")
-    s = summarize(dict(base, inputs={"source": "/c/1grams.db", "vocabulary": None}), now=now, job_gone=False)
-    assert s["inputs_text"] == "Source: /c/1grams.db  ·  Vocabulary: none (rule filters only)"
+    s = summarize(dict(base, inputs={"source": "/c/5grams.db", "vocabulary": "/c/1grams_processed.db",
+                                     "lemmas": "by tag", "keep": None, "combine": "working class, a . i . => A.I."}),
+                  now=now, job_gone=False)
+    assert s["inputs_text"] == ("Source: /c/5grams.db  ·  Vocabulary: /c/1grams_processed.db  ·  Lemmas: by tag"
+                                "  ·  Combined: working class, a . i . => A.I.")
+    # the 1-grams: the list of tokens kept as written is theirs, and they are held to no vocabulary
+    s = summarize(dict(base, inputs={"source": "/c/1grams.db", "vocabulary": None, "keep": "Boys, he, she",
+                                     "combine": None}), now=now, job_gone=False)
+    assert s["inputs_text"] == ("Source: /c/1grams.db  ·  Kept as written: Boys, he, she"
+                                "  ·  Vocabulary: none (the rules alone)")
     assert summarize(base, now=now, job_gone=False)["inputs_text"] == ""     # older progress files
 
 
-def test_filter_runs_have_no_whole_corpus_line():
+def test_prepare_runs_have_no_whole_corpus_line():
     from lexichron.ui.progress_view import summarize
     import datetime
     now = datetime.datetime.fromisoformat("2026-10-12T00:01:00+00:00")
-    doc = {"stage": "filter", "state": "running", "unit_label": "work units", "files_total": 80,
+    doc = {"stage": "prepare", "state": "running", "unit_label": "work units", "files_total": 80,
            "files_done": 3, "entries_written": 10, "started": "2026-10-12T00:00:00+00:00",
            "updated": "2026-10-12T00:01:00+00:00", "corpus": {"files": 3, "entries": 10, "bytes": 0, "unsized": 0}}
     assert summarize(doc, now=now, job_gone=False)["corpus_text"] == ""
@@ -222,7 +226,7 @@ def test_meters_keep_the_three_record_counts_apart():
     from lexichron.ui.progress_view import meters, summarize
     import datetime
     now = datetime.datetime.fromisoformat("2026-10-12T00:10:00+00:00")
-    doc = {"stage": "filter", "state": "done", "unit_label": "work units", "files_total": 80, "files_done": 80,
+    doc = {"stage": "prepare", "state": "done", "unit_label": "work units", "files_total": 80, "files_done": 80,
            "entries_written": 15_436_675, "started": "2026-10-12T00:00:00+00:00",
            "updated": "2026-10-12T00:06:00+00:00", "finished": "2026-10-12T00:06:00+00:00",
            "counters": {"scanned": 26_291_248, "kept": 15_436_675, "inserted": 10_924_676,
@@ -257,8 +261,8 @@ def test_meters_keep_the_three_record_counts_apart():
     assert corpus == {"Records read": "5,000", "Kept": "2,000", "Parsed": "20.0 GB", "In database": "\u2014"}
     assert dict((l, n) for l, _v, n in groups["Records \u2013 entire corpus"])["Kept"] == "40.0%"
     assert "Checks" not in groups                       # a run from before the checks existed
-    # a filter document written before the unit label was recorded still counts work units
-    old = {"stage": "filter", "state": "running", "files_total": 8, "files_done": 1, "entries_written": 1,
+    # a prepare document written before the unit label was recorded still counts work units
+    old = {"stage": "prepare", "state": "running", "files_total": 8, "files_done": 1, "entries_written": 1,
            "started": "2026-10-12T00:00:00+00:00", "updated": "2026-10-12T00:10:00+00:00"}
     assert dict(meters(old, summarize(old, now=now, job_gone=False)))["Progress"][0][0] == "Work units"
 
@@ -267,7 +271,7 @@ def test_pivot_runs_show_year_records_between_kept_and_inserted():
     from lexichron.ui.progress_view import meters, summarize
     import datetime
     now = datetime.datetime.fromisoformat("2026-10-12T00:10:00+00:00")
-    doc = {"stage": "filter", "state": "running", "unit_label": "work units", "files_total": 160,
+    doc = {"stage": "prepare", "state": "running", "unit_label": "work units", "files_total": 160,
            "files_done": 23, "entries_written": 85_000_000, "started": "2026-10-12T00:00:00+00:00",
            "updated": "2026-10-12T00:10:00+00:00",
            "counters": {"scanned": 186_205_646, "kept": 85_079_727, "produced": 2_978_013_677,
@@ -284,7 +288,7 @@ def test_in_flight_meters_follow_the_stage():
     from lexichron.ui.progress_view import meters, summarize
     import datetime
     now = datetime.datetime.fromisoformat("2026-10-12T00:01:00+00:00")
-    doc = {"stage": "filter", "state": "running", "unit_label": "work units", "files_total": 80,
+    doc = {"stage": "prepare", "state": "running", "unit_label": "work units", "files_total": 80,
            "files_done": 3, "entries_written": 10, "started": "2026-10-12T00:00:00+00:00",
            "updated": "2026-10-12T00:01:00+00:00", "current": ["a", "b", "c"],
            "phases": {"queued": 1, "parsing": 2, "parsed": 0, "ingesting": 0}}
@@ -547,15 +551,15 @@ def test_reporter_keeps_the_figures_the_screen_needs(tmp_path):
     assert read_progress(p)["verification"] == {"status": "verified"}
 
 
-# ---- a filter run's screen: steps, scan rate, checks ---------------------------------------
+# ---- a prepare run's screen: steps, scan rate, checks --------------------------------------
 
-def _flt(**over):
-    """A filter run 10 minutes into its work units: 20 of 80 done."""
+def _prep(**over):
+    """A prepare run (5-grams) 10 minutes into its work units: 20 of 80 done."""
     now = datetime(2026, 11, 16, 12, 10, tzinfo=timezone.utc)
     start = (now - timedelta(minutes=10)).isoformat(timespec="seconds")
-    d = dict(stage="filter", state="running", unit_label="work units", phase="ingesting", phase_started=start,
+    d = dict(stage="prepare", state="running", unit_label="work units", phase="ingesting", phase_started=start,
              started=start, updated=now.isoformat(timespec="seconds"), finished=None,
-             steps=["ingesting", "compacting", "verifying", "whitelist"],
+             steps=["ingesting", "compacting", "verifying"],
              phase_times={"ingesting": {"started": start, "finished": None}},
              files_total=80, files_done=20, files_failed=0, files_skipped=0, entries_written=500_000,
              in_flight={"lines": 400_000, "bytes": 0},
@@ -570,12 +574,22 @@ def _flt(**over):
     return d, now
 
 
-def test_filter_progress_names_its_steps_and_reports_what_is_being_scanned():
+def test_prepare_progress_names_its_steps_and_reports_what_is_being_scanned():
     from lexichron.ui.progress_view import meters
-    doc, now = _flt()
+    doc, now = _prep()
     info = summarize(doc, now)
-    assert info["headline"].startswith("step 1 of 4: scanning and filtering the work units on cs001 · 20/80 work units (25%)")
-    assert info["then_text"] == "then compaction, the count check and the vocabulary"
+    assert info["headline"].startswith("step 1 of 3: scanning and preparing the work units on cs001 · 20/80 work units (25%)")
+    assert info["then_text"] == "then compaction and the count check"
+    # 1-grams end with the frequency rule: a fourth step, named while it is still to come and while it runs
+    one, _ = _prep(steps=["ingesting", "compacting", "verifying", "vocabulary"])
+    first = summarize(one, now)
+    assert first["headline"].startswith("step 1 of 4: scanning and preparing the work units on cs001")
+    assert first["then_text"] == "then compaction, the count check and the frequency rule"
+    one.update(phase="vocabulary", phase_started=(now - timedelta(seconds=90)).isoformat(timespec="seconds"))
+    last = summarize(one, now)
+    assert last["state_label"] == "vocabulary" and last["eta_s"] is None and last["then_text"] == ""
+    assert last["headline"].startswith(
+        "step 4 of 4: applying the frequency rule (ranking the tokens, deleting the rest) (1m30s so far) on cs001")
     # records read per second, units still being scanned included
     assert info["scanning"] and info["rate_unit"] == "records scanned/s" and info["rate"] == 2_400_000 / 600
     groups = dict(meters(doc, info))
@@ -590,13 +604,13 @@ def test_filter_progress_names_its_steps_and_reports_what_is_being_scanned():
     assert not info["scanning"] and info["rate_unit"] == "entries/s" and "Checks" not in dict(meters(old, info))
 
 
-def test_filter_checks_cover_the_destination_and_the_source():
+def test_prepare_checks_cover_the_destination_and_the_source():
     from lexichron.ui.progress_view import meters, notice_text
 
     def checks(doc, now):
         return {label: (value, note) for label, value, note in dict(meters(doc, summarize(doc, now)))["Checks"]}
 
-    doc, now = _flt()
+    doc, now = _prep()
     assert checks(doc, now) == {"Counts": ("pending", ""), "Source": ("pending", ""),
                                 "Kept + dropped": ("pending", "70.0% dropped"),      # the share is shown as the run goes
                                 "Occurrences": ("9,000", ""), "Reordered values": ("0", "")}
@@ -619,7 +633,7 @@ def test_filter_checks_cover_the_destination_and_the_source():
     tiles = checks(doc, now)
     assert tiles["Counts"] == ("verified", "") and tiles["Source"] == ("read in full", "")
     assert tiles["Kept + dropped"] == ("adds up", "70.0% dropped")
-    # a count lost inside the filter: the other two checks pass, this one does not
+    # a count lost inside the stage: the other two checks pass, this one does not
     lost = dict(good, status="mismatch", balance=dict(good["balance"], status="mismatch",
                                                       difference={"match_total": -500, "volume_total": -20}))
     doc.update(state="failed", verification=lost)
@@ -627,7 +641,7 @@ def test_filter_checks_cover_the_destination_and_the_source():
     assert tiles["Counts"] == ("verified", "") and tiles["Source"] == ("read in full", "")
     assert tiles["Kept + dropped"] == ("DOES NOT ADD UP", "occurrences -500; volume counts -20")
     (w,) = summarize(doc, now)["warnings"]
-    assert w.startswith("What the filter kept and what it dropped do not add up to what it read: occurrences differ by -500")
+    assert w.startswith("What the stage kept and what it dropped do not add up to what it read: occurrences differ by -500")
     doc.update(state="done", verification=good)
     assert tiles["Occurrences"] == ("36,000", "") and summarize(doc, now)["warnings"] == []
 
@@ -656,10 +670,73 @@ def test_filter_checks_cover_the_destination_and_the_source():
     assert checks(doc, now)["Counts"] == ("not checked", "verify_counts off")
 
     # failed work units are named, with what follows
-    doc, now = _flt(files_failed=2, failed_files=[{"file": "unit_a", "message": "x"}, {"file": "unit_b", "message": "y"}])
+    doc, now = _prep(files_failed=2, failed_files=[{"file": "unit_a", "message": "x"}, {"file": "unit_b", "message": "y"}])
     (w,) = summarize(doc, now)["warnings"]
     assert w.startswith("2 work units failed (unit_a, unit_b). The run will finish the other work units and then stop")
     assert notice_text(summarize(doc, now)) == w
+
+
+def test_a_vocabulary_run_s_checks_include_the_frequency_rule():
+    """1-grams end with the frequency rule, which deletes from the database
+    the units' counts were checked against: a fourth check says that what
+    is left is what was emitted less what the rule removed."""
+    from lexichron.ui.progress_view import meters
+
+    def checks(doc, now):
+        return {label: (value, note) for label, value, note in dict(meters(doc, summarize(doc, now)))["Checks"]}
+
+    five, now = _prep()
+    assert "Frequency rule" not in checks(five, now)                 # longer n-grams have no such step
+    doc, now = _prep(steps=["ingesting", "compacting", "verifying", "vocabulary"])
+    tiles = checks(doc, now)
+    assert list(tiles) == ["Counts", "Source", "Kept + dropped", "Frequency rule", "Occurrences", "Reordered values"]
+    assert tiles["Frequency rule"] == ("pending", "")
+    doc["phase"] = "vocabulary"
+    assert checks(doc, now)["Frequency rule"] == ("checking", "")
+    stopped = dict(doc, state="failed")
+    assert checks(stopped, now)["Frequency rule"] == ("not reached", "")
+
+    emitted = {"match_total": 36_000, "volume_total": 3_000}
+    base = {"status": "verified", "emitted_checked": True,
+            "ledger": dict(emitted, shards=80, source_match=120_000, dropped_match=84_000),
+            "database": dict(emitted, records=500, disordered=0, malformed=0),
+            "source": {"status": "verified", "read": {"match_total": 120_000, "volume_total": 8_000},
+                       "expected": {"match_total": 120_000, "volume_total": 8_000}, "disordered": 0},
+            "balance": {"status": "verified", "difference": {"match_total": 0, "volume_total": 0}}}
+    left = {"match_total": 30_000, "volume_total": 2_600}
+    rule = {"status": "verified", "held": left, "expected": left,
+            "removed": {"tokens": 1_234, "match_total": 6_000, "volume_total": 400}, "tokens": 300}
+    doc.update(state="done", verification=dict(base, frequency=rule))
+    tiles = checks(doc, now)
+    assert tiles["Counts"] == ("verified", "") and tiles["Frequency rule"] == ("adds up", "1,234 tokens removed")
+    assert tiles["Occurrences"] == ("30,000", "")                    # what the vocabulary holds, not what was emitted
+    assert summarize(doc, now)["warnings"] == []
+
+    # a run resumed on a database the rule had already cut: it holds less than the units emitted, which is
+    # no mismatch. The rule's own check judges it
+    cut = dict(base, emitted_checked=False, database=dict(left, records=300, disordered=0, malformed=0), frequency=rule)
+    doc["verification"] = cut
+    tiles = checks(doc, now)
+    assert tiles["Counts"] == ("verified", "") and tiles["Frequency rule"] == ("adds up", "1,234 tokens removed")
+    assert summarize(doc, now)["warnings"] == []
+    # without that flag the same totals are a mismatch
+    doc["verification"] = dict(cut, emitted_checked=True, status="mismatch")
+    assert checks(doc, now)["Counts"] == ("DO NOT MATCH", "occurrences -6,000; volume counts -400")
+
+    # the rule left something other than what it should have
+    short = {"match_total": 29_900, "volume_total": 2_590}
+    doc.update(state="failed", verification=dict(cut, status="mismatch", frequency=dict(rule, status="mismatch", held=short)))
+    tiles = checks(doc, now)
+    assert tiles["Counts"] == ("verified", "")
+    assert tiles["Frequency rule"] == ("DOES NOT ADD UP", "occurrences -100; volume counts -10")
+    assert tiles["Occurrences"] == ("29,900", "")
+    (w,) = summarize(doc, now)["warnings"]
+    assert w == ("The vocabulary does not hold what the frequency rule left: occurrences differ by -100. "
+                 "Do not use this database.")
+
+    # the check was turned off: the rule still runs, and nothing is claimed about it
+    doc, now = _prep(steps=["ingesting", "compacting", "vocabulary"], checks={"verify_counts": False, "source_known": True})
+    assert checks(doc, now)["Frequency rule"] == ("not checked", "")
 
 
 def test_the_bar_is_not_full_while_a_later_step_is_still_running():

@@ -73,7 +73,7 @@ def test_engine_maps_merges_marks_and_resumes(rocks, tmp_path):
     cfg = RangeMapConfig(src_db=src, dst_db=dst, mapper=LowerMapper(), num_units=8,
                          workers=2, smart_partitioning=False, chunk_entries=64,
                          spool_dir=tmp_path, compact_after=True,
-                         progress=ProgressReporter(progress_path, stage="filter", min_interval_s=0,
+                         progress=ProgressReporter(progress_path, stage="prepare", min_interval_s=0,
                                                    unit_label="work units"))
     res = run_rangemap(cfg)
 
@@ -333,7 +333,7 @@ def test_progress_is_republished_while_units_are_still_being_scanned(rocks, tmp_
                 return key.lower(), value
             return fn
 
-    progress = ProgressReporter(tmp_path / "p.json", stage="filter", min_interval_s=0, unit_label="work units")
+    progress = ProgressReporter(tmp_path / "p.json", stage="prepare", min_interval_s=0, unit_label="work units")
     seen = []
     real = progress.refresh
     progress.refresh = lambda: (real(), seen.append(dict(read_progress(tmp_path / "p.json")["in_flight"])))[0]
@@ -371,7 +371,7 @@ def test_what_a_unit_dropped_is_counted_on_its_own(rocks, tmp_path, monkeypatch)
     """Read, emitted and dropped are three separate totals, so that
     read = emitted + dropped is something that can fail. The dropped total
     comes from the dropped records themselves, whatever the batch they fall in."""
-    from ngramprep.ngram_filter.pipeline.orchestrator import _check_balance
+    from ngramprep.ngram_prepare.pipeline import _check_balance
     from ngramprep.ngram_acquire.verify import ledger_totals
     from ngramprep.rangemap import UNIT_MARKER_PREFIX, worker as worker_mod
     monkeypatch.setattr(worker_mod, "_BATCH", 7)            # dropped records land on and around batch boundaries
@@ -388,14 +388,12 @@ def test_what_a_unit_dropped_is_counted_on_its_own(rocks, tmp_path, monkeypatch)
     balance = _check_balance(ledger)
     assert balance["status"] == "verified" and balance["dropped"] == {"match_total": 90, "volume_total": 90}
     assert balance["difference"] == {"match_total": 0, "volume_total": 0}
-    # units from before the dropped totals were kept: nothing to test against
-    assert _check_balance(dict(ledger, undropped=2))["status"] == "unknown"
 
 
 def test_a_mapper_that_loses_counts_breaks_the_balance(rocks, tmp_path):
     """What the two other checks cannot see: the destination holds exactly what
     was emitted, and the source was read in full, but a count went missing in between."""
-    from ngramprep.ngram_filter.pipeline.orchestrator import _check_balance
+    from ngramprep.ngram_prepare.pipeline import _check_balance
     from ngramprep.ngram_acquire.verify import verify_database
     from ngramprep.rangemap import UNIT_MARKER_PREFIX
 

@@ -1,5 +1,5 @@
 """How each Davies corpus's files are laid out, and how its tags map onto
-the ones the filter knows.
+the ones the Prepare stage knows.
 
 A corpus is distributed in editions. Two matter here: the *tagged* edition
 (``wlp/``: one token per line as word, lemma, part of speech) and the
@@ -66,7 +66,7 @@ def corpus_format(name: str) -> CorpusFormat:
 
 
 # CLAWS7 tags (the tagged editions' third column) to the coarse tags Google
-# Books uses and the filter recognizes (ngramprep.ngram_acquire.utils.filters
+# Books uses and the Prepare kernel recognizes (ngramprep.ngram_acquire.utils.filters
 # DEFAULT_TAGS). Only nouns, verbs, adjectives and adverbs change a lemma;
 # the rest say what the token is. The first prefix that matches decides.
 # Proper nouns are NOUN, as in Google's files.

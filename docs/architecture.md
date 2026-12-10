@@ -17,8 +17,8 @@ parent writes to the database:
 2. **The parent hands files to the workers.** Each worker gets one URL at a
    time, with at most two files per worker queued ahead.
 3. **A worker downloads and parses its file in one stream.** It decompresses
-   the gzip as it arrives, parses each line, applies the `ngram_type` filter
-   and any `combined_multigrams`, and packs the year, count and volume
+   the gzip as it arrives, parses each line, applies the `ngram_type` filter,
+   and packs the year, count and volume
    triplets into binary. It holds at most `chunk_entries` entries in memory,
    whatever the file's size: each full batch is sorted and written under
    `spool_dir` as an SST file (RocksDB's own file format), repeated keys
@@ -52,15 +52,12 @@ it at the end and exits with an error, skipping compaction, verification and
 archiving; a rerun resumes with only the missing files.
 
 **Counts are summed, never replaced.** Every record is written as a *merge*:
-when a key is already in the database, its per-year counts are added. Without
-`combined_multigrams` each n-gram occurs once in the whole release and the
-sum has one term. With them it does not: combining keeps only the first
-token's tag, so `working_NOUN class_NOUN` and `working_NOUN class_VERB` both
-become `working-class_NOUN`, and a sequence with a named token collapses its
-capitalizations too (`a . i .` and `A . I .` both become `A.I.`), which sit
-in different files. Their counts are added up within a batch by the worker,
-across a file's batches when they are merged, and across files by the
-compaction.
+when a key is already in the database, its per-year counts are added. In
+Google's files each n-gram occurs once in the whole release and the sum has
+one term. In a Davies corpus it does not: the same unit of text turns up in
+many documents and many archives. Counts are added up within a batch by the
+worker, across a file's batches when they are merged, and across files by
+the compaction.
 
 Summing has one hazard, which is why the run checks its own arithmetic: a
 file taken in twice would be counted twice, and no later stage could tell.
@@ -92,7 +89,7 @@ Four things guard the counts.
   kills a run at chosen and at random moments against the real RocksDB and
   requires the resumed database to equal an uninterrupted one.
 
-## Filtering
+## Preparing
 
 The stage is built like the acquire stage, with a database where that has
 downloads. The work is split into key ranges (*work units*) balanced by data
@@ -120,18 +117,19 @@ after deleting the destination database, and both the UI and the command
 line ask before it does (see the README's [Command line and Python](../README.md#command-line-and-python)).
 A resume finishes only the units not yet done, so it must be given what the
 run that started the destination was given: the destination records the
-vocabulary (by its content, not its path), how lemmas are made, the keep
-lists and the rules, and a resume with any of them changed is refused with
-the difference named. A rebuilt vocabulary therefore needs `mode: restart`;
-resuming would have finished the database with units filtered two ways, and
-every count check would have passed.
+vocabulary (by its tokens, not its path), the two lists, how tokens are
+transformed, the rules and a 1-gram run's frequency rule, and a resume with
+any of them changed is refused with the difference named. A rebuilt
+vocabulary therefore needs `mode: restart`; resuming would have finished
+the database with units prepared two ways, and every count check would
+have passed.
 
 The source must be a finished database: one whose acquisition stopped before
 compacting (a file failed, the job ran out of time) is refused, with a
 message saying to run that stage again.
 
 The count check keeps three totals, each recorded in every unit's marker.
-Filtering only moves counts and adds them together, so they must fit
+Preparing only moves counts and adds them together, so they must fit
 together exactly:
 
 - **What was read.** Every unit totals the occurrences and volume counts of
@@ -150,15 +148,33 @@ together exactly:
   lost on the way, shows as a difference.
 - **What was dropped.** Every unit also totals the n-grams it drops, from
   those records themselves and not by subtraction. A kept n-gram goes out
-  with every count it came in with (lowercased, lemmatized, binned, split
+  with every count it came in with (combined, lowercased, lemmatized, binned, split
   into one record per year, but not a count more or less), so what was read
   must equal what was kept plus what was dropped. The two checks above
   cannot see a count lost in between, in binning or in the pivot: the
   source would still be read in full and the destination would still hold
   what was emitted. This one can. It also gives the share of occurrences
-  the filter removed, shown on the Progress tab as the run goes.
+  the stage removed, shown on the Progress tab as the run goes.
 
-A Davies corpus is acquired and filtered by the same machinery: its worker
+**The frequency rule** is applied to the finished 1-gram database, after
+those checks have passed. The parent reads the database once, ranks the
+tokens by total occurrences (a heap of the `vocabulary_size` largest), and
+totals the occurrences and volume counts of every token that is to go. It
+writes that as a record in the database (`__rangemap__/vocabulary`, state
+`removing`) before the first deletion, deletes the tokens in batches,
+compacts, and marks the record `done`. A run killed in between leaves a
+record that is not `done`: the database is refused as a vocabulary, and the
+next run finishes the deletions and keeps the totals first recorded, since
+by then some of what they count is gone. The database is then read once
+more, and must hold exactly what the units emitted less what the rule
+removed. `vocabulary.txt` is written from the ranking.
+
+Longer n-grams load the vocabulary by reading that database's keys into a
+set, which the parent hands to every worker when it forks. The same read
+takes the vocabulary's recorded inputs, from which the run gets its keep
+list and checks that its own transforms match.
+
+A Davies corpus is acquired and prepared by the same machinery: its worker
 reads one archive and hands over one sorted SST file with its marker, as an
 n-gram worker does with one file.
 
@@ -195,5 +211,5 @@ and fails the run unless `allow_unparsed_lines` is set.
 
 On the 2015 files with 24 CPUs, each acquisition takes about 80 seconds
 (116,614 documents, 472.6 million tokens read; 2,629,014 distinct tokens and
-22,473,811 distinct units), filtering the tokens half a minute and filtering
+22,473,811 distinct units), preparing the tokens half a minute and preparing
 the sentences two minutes.

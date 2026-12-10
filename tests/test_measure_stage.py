@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import fake_rocks                                          # noqa: E402
 from ngramprep.common_db import api as dbapi                # noqa: E402
 from ngramprep.ngram_acquire.progress import read_progress  # noqa: E402
-from ngramprep.ngram_filter.pipeline.orchestrator import derive_paths   # noqa: E402
+from corpus_paths import derive_paths   # noqa: E402
 from lexichron import inspection                            # noqa: E402
 from lexichron.safeguards import overwrite_target           # noqa: E402
 from lexichron.stages import measure as stage               # noqa: E402

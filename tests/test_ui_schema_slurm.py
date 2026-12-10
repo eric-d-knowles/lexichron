@@ -12,12 +12,11 @@ def test_sections_cover_every_visible_argument():
     corpus, stage = stage_sections(acquire, "acquire")
     assert [f.name for f in corpus.fields] == ["release", "name", "ngram_size", "db_path_stub", "archive_path_stub"]
     names = {f.name for f in stage.fields}
-    assert {"ngram_type", "workers", "overwrite_db", "combined_multigrams", "chunk_entries"} <= names
+    assert {"ngram_type", "workers", "overwrite_db", "chunk_entries"} <= names
     assert "ngram_size" not in names
     assert "progress_path" not in names and "write_batch_size" not in names
     kinds = {f.name: f.kind for f in stage.fields}
     assert kinds["overwrite_db"] == "bool" and kinds["workers"] == "int"
-    assert kinds["combined_multigrams"] == "multigrams"
     assert kinds["spool_dir"] == "path"
     size = next(f for f in corpus.fields if f.name == "ngram_size")
     assert size.required and size.kind == "choice"
@@ -25,14 +24,27 @@ def test_sections_cover_every_visible_argument():
     # docstring help is the fallback for arguments without a HELP entry
     assert kinds["file_range"] == "range"
     assert {f.name for f in stage.fields if f.advanced} == {
-            "spool_dir", "chunk_entries", "random_seed", "verify_counts", "allow_unparsed_lines",
-            "combined_multigrams_file"}       # read at run time, for scripted use: the editor imports a file
-    # hidden: open_type; spool_format (the reference path, for tests); and acquire's
-    # compact_after_ingest, which still loads from a settings file but is ignored
-    assert not {"open_type", "spool_format", "compact_after_ingest"} & set(kinds)
+            "spool_dir", "chunk_entries", "random_seed", "verify_counts", "allow_unparsed_lines"}
+    # hidden: open_type; spool_format (the reference path, for tests)
+    assert not {"open_type", "spool_format"} & set(kinds)
     assert kinds["verify_counts"] == "bool" and kinds["allow_unparsed_lines"] == "bool"
-    assert "combined_multigrams_case" not in kinds                            # edited with combined_multigrams
+    # sequences are combined by Prepare: Acquire takes the data as it comes
+    assert not {n for n in kinds if "multigram" in n or "combine" in n}
     assert next(f for f in corpus.fields if f.name == "archive_path_stub").advanced
+
+
+def test_prepare_s_lists_have_their_own_editors():
+    from lexichron.stages.prepare import prepare_ngrams
+    _, stage = stage_sections(prepare_ngrams, "prepare")
+    by = {f.name: f for f in stage.fields}
+    assert by["combine"].kind == "multigrams" and by["combine"].title == "Combine sequences"
+    assert by["keep"].kind == "keeplist" and by["keep"].title == "Keep as written"
+    assert by["vocabulary_size"].kind == "int" and by["vocabulary_size"].default == 30_000
+    assert by["vocabulary_size"].title == "Vocabulary size" and by["vocabulary_year_range"].kind == "range"
+    assert by["vocabulary"].kind == "path"
+    # read at run time, for scripted use: the editors import a file
+    assert by["combine_file"].advanced and by["keep_file"].advanced and by["vocabulary_spell_check"].advanced
+    assert all(f.help and f.label for f in stage.fields)
 
 
 def test_parse_args_doc_handles_multiline():
@@ -128,7 +140,7 @@ def test_write_sbatch_job_array_splits_a_tune_search(tmp_path, monkeypatch):
     plain = write_sbatch(yaml_path, "tune", {"account": "a", "cpus": 16, "mem": "32G", "time": "08:00:00",
                                              "jobs": 1}).read_text()
     assert "--array" not in plain and "array_task" not in plain and "%j.out" in plain
-    other = write_sbatch(yaml_path, "filter", {"account": "a", "cpus": 16, "mem": "32G", "time": "08:00:00",
+    other = write_sbatch(yaml_path, "prepare", {"account": "a", "cpus": 16, "mem": "32G", "time": "08:00:00",
                                                "jobs": 4}).read_text()
     assert "--array" not in other and "array_task" not in other
 
@@ -164,13 +176,13 @@ def test_a_worker_count_saved_in_the_settings_is_not_overridden_by_the_cpus(tmp_
     slurm = {"account": "a", "cpus": 80, "mem": "60G", "time": "01:00:00"}
 
     pinned = tmp_path / "pinned.yaml"
-    pinned.write_text("corpus: {}\nacquire:\n  overwrite_db: true\n  workers: 20\nfilter: {}\n")
+    pinned.write_text("corpus: {}\nacquire:\n  overwrite_db: true\n  workers: 20\nprepare: {}\n")
     text = write_sbatch(pinned, "acquire", slurm).read_text()
     assert "acquire.workers=$SLURM_CPUS_PER_TASK" not in text                 # the saved 20 stands
     assert "# acquire.workers is set to 20 in the settings file" in text
     assert memory_estimate("acquire", {"workers": 20}, slurm).processes == 20   # and is what the estimate describes
     # another stage of the same file has no count of its own: its job follows the CPUs
-    assert "--set filter.workers=$SLURM_CPUS_PER_TASK" in write_sbatch(pinned, "filter", slurm).read_text()
+    assert "--set prepare.workers=$SLURM_CPUS_PER_TASK" in write_sbatch(pinned, "prepare", slurm).read_text()
 
     # no count, a blank one, or a file that cannot be read: the CPUs decide, as the estimate assumes
     for body in ("corpus: {}\n", "corpus: {}\nacquire:\n  workers:\n", "corpus: {}\nacquire:\n", ": not yaml ["):

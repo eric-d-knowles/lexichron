@@ -1,8 +1,8 @@
-import sys
 """The whole acquisition, and the checks that make its counts trustworthy:
 both spool formats build the same database, a complete run always compacts,
 and the finished database is verified against the totals every file recorded.
 Downloads are stubbed and the store is the in-memory fake."""
+import sys
 import gzip
 import io
 import json
@@ -37,25 +37,27 @@ def _pack(*triplets):
     return struct.pack(f"<{len(flat)}Q", *flat)
 
 
-# Three shards (the lines are short; the stage is told they are 4-grams so the four-token sequence is allowed). "working class" is combined, so its tagged variants
-# collapse onto one key within a shard, and the same n-gram arrives from two
-# shards; "a . i ." has a named target, so its case variants collapse across
-# shards too. Every count is distinct enough that a wrong sum cannot hide.
+# Three shards. One n-gram arrives three times: twice in the first shard, far
+# enough apart to fall in different sorted parts of its spool, and once in the
+# second; another arrives from two shards. Google's files hold an n-gram once,
+# but a Davies corpus's units repeat within and across files, and the database
+# must hold the sums. Every count is distinct enough that a wrong sum cannot
+# hide.
 FILES = {
-    "2-00000-of-00003.gz": [f"a{i:03d}_NOUN x_VERB\t1990,{i + 1},1\t1991,{2 * i + 1},2" for i in range(260)]
+    "2-00000-of-00003.gz": ["working_NOUN class_NOUN\t1990,3,1"]
+                           + [f"a{i:03d}_NOUN x_VERB\t1990,{i + 1},1\t1991,{2 * i + 1},2" for i in range(260)]
                            + ["working_NOUN class_NOUN\t1990,500,80\t2000,600,90",
-                              "working_NOUN class_VERB\t1990,20,5",
-                              "A_DET ._. I_NOUN ._.\t2001,11,3"],
+                              "working_NOUN class_VERB\t1990,20,5",              # another key: the tag differs
+                              "a_DET i_NOUN\t2001,11,3"],
     "2-00001-of-00003.gz": [f"b{i:03d}_NOUN y_VERB\t1995,{3 * i + 1},1" for i in range(140)]
                            + ["working_NOUN class_NOUN\t1990,7,1\t2010,9,2",
-                              "a_DET ._. i_NOUN ._.\t2001,5,2\t2002,1,1"],
+                              "a_DET i_NOUN\t2001,5,2\t2002,1,1"],
     "2-00002-of-00003.gz": ["untagged pair\t1990,1000,1000",                 # filtered out: tagged only
                             "c_NOUN z_VERB\t1800,1,1"],
 }
-COMBINE = {"working class", "a . i . => A.I."}
-EXPECTED_MATCH = (sum(i + 1 + 2 * i + 1 for i in range(260)) + 500 + 600 + 20 + 11
+EXPECTED_MATCH = (3 + sum(i + 1 + 2 * i + 1 for i in range(260)) + 500 + 600 + 20 + 11
                   + sum(3 * i + 1 for i in range(140)) + 7 + 9 + 5 + 1 + 1)
-EXPECTED_VOLUME = 260 * 3 + 80 + 90 + 5 + 3 + 140 + 1 + 2 + 2 + 1 + 1
+EXPECTED_VOLUME = 1 + 260 * 3 + 80 + 90 + 5 + 3 + 140 + 1 + 2 + 2 + 1 + 1
 
 
 @pytest.fixture
@@ -72,14 +74,13 @@ def acquire(monkeypatch, tmp_path, files=FILES, name="run", **kw):
                         lambda n, release, corpus: ("http://x/", [f"http://x/{f}" for f in files]))
     monkeypatch.setattr(worker_mod, "stream_download_with_retries",
                         lambda url, session=None: _Resp(gzip.compress("\n".join(files[url.rsplit("/", 1)[-1]]).encode())))
-    kw.setdefault("combined_multigrams", COMBINE)
     kw.setdefault("ngram_type", "tagged")
     kw.setdefault("workers", 2)
     kw.setdefault("chunk_entries", 100)
     progress = stub / "progress.json"
-    db_path = build_db_path(str(stub), 4, "20200217", "eng")
+    db_path = build_db_path(str(stub), 2, "20200217", "eng")
     try:
-        download_and_ingest_to_rocksdb(ngram_size=4, repo_release_id="20200217", repo_corpus_id="eng",
+        download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng",
                                        db_path_stub=str(stub), spool_dir=str(tmp_path), progress_path=str(progress), **kw)
     finally:
         acquire.progress = read_progress(progress)
@@ -92,10 +93,11 @@ def test_both_spool_formats_build_the_same_verified_database(monkeypatch, tmp_pa
     chunk = acquire(monkeypatch, tmp_path, name="chunk", spool_format="chunk")
 
     a, b = store.dump(sst), store.dump(chunk)
-    assert a == b and len(a) == 260 + 140 + 3
-    # the combined sequences were summed within a shard and across shards
-    assert _unpack(a[b"working-class_NOUN"]) == [(1990, 527, 86), (2000, 600, 90), (2010, 9, 2)]
-    assert _unpack(a[b"A.I._DET"]) == [(2001, 16, 5), (2002, 1, 1)]
+    assert a == b and len(a) == 260 + 140 + 4
+    # the repeated n-grams were summed within a shard and across shards
+    assert _unpack(a[b"working_NOUN class_NOUN"]) == [(1990, 510, 82), (2000, 600, 90), (2010, 9, 2)]
+    assert _unpack(a[b"working_NOUN class_VERB"]) == [(1990, 20, 5)]
+    assert _unpack(a[b"a_DET i_NOUN"]) == [(2001, 16, 5), (2002, 1, 1)]
     assert b"untagged pair" not in a
 
     for path in (sst, chunk):
@@ -108,15 +110,9 @@ def test_both_spool_formats_build_the_same_verified_database(monkeypatch, tmp_pa
 
     v = doc["verification"]
     assert v["status"] == "verified" and doc["state"] == "done" and doc["database"]["compacted"]
-    assert v["database"] == {"records": 403, "match_total": EXPECTED_MATCH, "volume_total": EXPECTED_VOLUME,
+    assert v["database"] == {"records": 404, "match_total": EXPECTED_MATCH, "volume_total": EXPECTED_VOLUME,
                              "disordered": 0, "malformed": 0}
     assert "Counts verified" in capsys.readouterr().out
-
-
-def test_a_complete_run_always_compacts(monkeypatch, tmp_path, store, capsys):
-    path = acquire(monkeypatch, tmp_path, compact_after_ingest=False)
-    assert store.open(path).compactions == 1 and acquire.progress["database"]["compacted"]
-    assert "compact_after_ingest is ignored" in capsys.readouterr().out
 
 
 def test_a_shard_ingested_twice_fails_the_run(monkeypatch, tmp_path, store, capsys):
@@ -169,7 +165,7 @@ def test_unreadable_lines_fail_the_run_unless_accepted(monkeypatch, tmp_path, st
     # the work is done and the counts that were read are verified: only the lines are at issue
     assert doc["state"] == "failed" and doc["verification"]["status"] == "verified"
     assert doc["verification"]["ledger"]["problem_lines"] == 2
-    path = build_db_path(str(tmp_path / "run"), 4, "20200217", "eng")
+    path = build_db_path(str(tmp_path / "run"), 2, "20200217", "eng")
     assert _unpack(store.dump(path)[b"d_NOUN w_VERB"]) == [(1991, 2, 2)]
     assert store.open(path).compactions == 1
 
@@ -206,11 +202,11 @@ def test_a_run_with_a_failed_file_neither_compacts_nor_verifies(monkeypatch, tmp
         return _Resp(gzip.compress("\n".join(FILES[url.rsplit("/", 1)[-1]]).encode()))
     monkeypatch.setattr(worker_mod, "stream_download_with_retries", dl)
     with pytest.raises(AcquisitionError, match="1 of 3 files failed"):
-        download_and_ingest_to_rocksdb(ngram_size=4, repo_release_id="20200217", repo_corpus_id="eng",
+        download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng",
                                        db_path_stub=str(stub), spool_dir=str(tmp_path), workers=2,
                                        ngram_type="tagged", progress_path=str(stub / "progress.json"))
     doc = read_progress(stub / "progress.json")
-    db = store.open(build_db_path(str(stub), 4, "20200217", "eng"))
+    db = store.open(build_db_path(str(stub), 2, "20200217", "eng"))
     assert db.compactions == 0 and "verification" not in doc and not doc["database"]["compacted"]
 
 
@@ -224,7 +220,7 @@ def test_a_failed_compaction_fails_the_run(monkeypatch, tmp_path, store):
 
 def test_unknown_spool_format_is_refused(tmp_path):
     with pytest.raises(ValueError, match="spool_format"):
-        download_and_ingest_to_rocksdb(ngram_size=4, repo_release_id="20200217", repo_corpus_id="eng",
+        download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng",
                                        db_path_stub=str(tmp_path), spool_format="parquet")
     assert not list(tmp_path.iterdir())
 
@@ -239,8 +235,8 @@ def test_the_progress_document_carries_what_the_screen_shows(monkeypatch, tmp_pa
         "http://x/", FileListing([f"http://x/{f}" for f in FILES], {f: len(p) for f, p in payloads.items()})))
     monkeypatch.setattr(worker_mod, "stream_download_with_retries",
                         lambda url, session=None: _Resp(payloads[url.rsplit("/", 1)[-1]]))
-    download_and_ingest_to_rocksdb(ngram_size=4, repo_release_id="20200217", repo_corpus_id="eng", db_path_stub=str(stub),
-                                   spool_dir=str(tmp_path), workers=2, ngram_type="tagged", combined_multigrams=COMBINE,
+    download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng", db_path_stub=str(stub),
+                                   spool_dir=str(tmp_path), workers=2, ngram_type="tagged",
                                    progress_path=str(stub / "progress.json"))
     doc = read_progress(stub / "progress.json")
     assert doc["steps"] == ["ingesting", "compacting", "verifying"] and doc["phase"] == "verifying"
@@ -253,8 +249,8 @@ def test_the_progress_document_carries_what_the_screen_shows(monkeypatch, tmp_pa
 
     # resumed with nothing left to fetch and an archive asked for: four steps, and the ledger is the earlier run's
     monkeypatch.setattr(core_mod, "_archive_database", lambda *a, **k: None)
-    download_and_ingest_to_rocksdb(ngram_size=4, repo_release_id="20200217", repo_corpus_id="eng", db_path_stub=str(stub),
-                                   spool_dir=str(tmp_path), workers=2, ngram_type="tagged", combined_multigrams=COMBINE,
+    download_and_ingest_to_rocksdb(ngram_size=2, repo_release_id="20200217", repo_corpus_id="eng", db_path_stub=str(stub),
+                                   spool_dir=str(tmp_path), workers=2, ngram_type="tagged",
                                    progress_path=str(stub / "progress.json"), archive_path_stub=str(tmp_path / "arch"))
     doc = read_progress(stub / "progress.json")
     assert doc["steps"] == ["ingesting", "compacting", "verifying", "archiving"] and doc["state"] == "done"

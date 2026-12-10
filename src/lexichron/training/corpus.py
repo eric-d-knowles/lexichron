@@ -170,7 +170,7 @@ def study_years(db_path: str, first: int, last: int) -> Tuple[int, List[int]]:
     not one year. The step is the bin size the filter run recorded, else 1:
     it is not guessed from the gaps between the years held, which annual
     data with missing years would make look like bins."""
-    from ngramprep.ngram_filter.year_binning import get_bin_start
+    from ngramprep.ngram_prepare.year_binning import get_bin_start
     first, last = int(first), int(last)
     step = recorded_bin_size(db_path) or 1
     if step < 2:

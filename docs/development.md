@@ -33,14 +33,14 @@ pip install -e '.[dev]'
 With the environment active, `which lexichron` should name its command, not
 `~/.local/bin/lexichron` (which runs the image).
 
-**3. Install the Enchant dictionaries and NLTK data**, once per environment:
+**3. Install the Enchant dictionaries**, once per environment:
 
 ```bash
 bash scripts/setup_nlp_resources.sh
 ```
 
 It installs Enchant if missing, the Hunspell dictionaries for every supported
-language, and the NLTK Swadesh list, with activation hooks so pyenchant finds
+language, with activation hooks so pyenchant finds
 them. spaCy's models download on first import.
 
 **4. Rebuild gensim's corpus reader without the GIL**, once per environment.
@@ -76,7 +76,7 @@ image it builds.
 
 ## Further reading
 
-- [architecture.md](architecture.md): how acquire and filter work inside,
+- [architecture.md](architecture.md): how acquire and prepare work inside,
   and how training is scheduled.
 - [methods.md](methods.md): what the stages compute and why.
 - `container/README.md`: how the image is built.

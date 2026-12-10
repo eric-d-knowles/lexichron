@@ -1,7 +1,7 @@
 """Warn before a stage deletes work that is already on disk.
 
 Three settings make a stage start by deleting its own earlier output:
-``acquire.overwrite_db`` removes the raw database, ``filter.mode = restart``
+``acquire.overwrite_db`` removes the raw database, ``prepare.mode = restart``
 removes the processed or pivoted database, ``tune.mode = restart`` removes a
 named search (its models and scores), ``train.mode = restart`` a named
 ensemble of final models. Each is the right thing sometimes and
@@ -109,9 +109,9 @@ def _target(stage: str, kwargs: Dict[str, Any]) -> Optional[tuple[Path, str, str
         names = list_treatments(lay.raw_dir)
         if names:                           # the one deletion that reaches every treatment
             what += (f", which {len(names)} treatment{'s' if len(names) != 1 else ''} "
-                     f"({', '.join(names)}) {'were' if len(names) != 1 else 'was'} filtered from")
+                     f"({', '.join(names)}) {'were' if len(names) != 1 else 'was'} prepared from")
         return lay.raw_db, what, "acquire.overwrite_db = true"
-    if stage == "filter":
+    if stage == "prepare":
         if kwargs.get("mode", "resume") != "restart":
             return None
         pivot = kwargs.get("pivot")
@@ -119,9 +119,9 @@ def _target(stage: str, kwargs: Dict[str, Any]) -> Optional[tuple[Path, str, str
             pivot = kwargs.get("unit", "sentences") != "tokens" if source != "ngrams" else int(n) > 1
         if pivot:
             return layout().training_db, (f"the pivoted {n}-gram database" if source == "ngrams"
-                                          else "the pivoted database"), "filter.mode = restart"
+                                          else "the pivoted database"), "prepare.mode = restart"
         return layout().processed_db, (f"the processed {n}-gram database" if source == "ngrams"
-                                       else "the processed database"), "filter.mode = restart"
+                                       else "the processed database"), "prepare.mode = restart"
     if stage == "tune":
         if kwargs.get("mode", "resume") != "restart" or not kwargs.get("name"):
             return None                     # an unnamed search gets a fresh timestamp directory

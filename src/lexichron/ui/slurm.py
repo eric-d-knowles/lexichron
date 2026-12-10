@@ -205,7 +205,7 @@ def write_sbatch(
     # described.
     sets = list(extra_sets or [])
     pinned = _workers_in_settings(project_yaml, stage)
-    if stage in ("acquire", "filter", "tune", "train", "measure") and not any(s.startswith(f"{stage}.workers=") for s in sets):
+    if stage in ("acquire", "prepare", "tune", "train", "measure") and not any(s.startswith(f"{stage}.workers=") for s in sets):
         if pinned is None:
             sets.append(f"{stage}.workers=$SLURM_CPUS_PER_TASK")
         else:

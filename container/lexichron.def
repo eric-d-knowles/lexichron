@@ -14,7 +14,7 @@ From: {{ BASE }}
 # Builds lexichron from the repository checkout this file lives in, together
 # with every runtime dependency that the conda route otherwise installs by
 # hand (scripts/setup_nlp_resources.sh): the Enchant C library, Hunspell
-# dictionaries, spaCy language models and the NLTK Swadesh corpus. The result
+# dictionaries and spaCy language models. The result
 # is a sealed, read-only environment; data paths must be bind-mounted at run
 # time (see container/register_kernel.sh and the README).
 #
@@ -36,6 +36,7 @@ From: {{ BASE }}
     container/register_kernel.sh /opt/lexichron/register_kernel.sh
     container/new_project.sh /opt/lexichron/new_project.sh
     container/host_bridge.sh /opt/lexichron/host_bridge.sh
+    container/host_update.sh /opt/lexichron/host_update.sh
     container/host_kernel.sh /opt/lexichron/host_kernel.sh
     container/launcher_settings.py /opt/lexichron/launcher_settings.py
     container/install_ui.sh /opt/lexichron/install_ui.sh
@@ -98,7 +99,7 @@ From: {{ BASE }}
     python -m pip install --no-cache-dir --target /tmp/cython-for-gensim "Cython==3.1.3"
     PYTHONPATH=/tmp/cython-for-gensim python /opt/lexichron-src/scripts/patch_gensim.py
     rm -rf /tmp/cython-for-gensim
-    chmod 755 /opt/lexichron/register_kernel.sh /opt/lexichron/new_project.sh /opt/lexichron/host_bridge.sh /opt/lexichron/host_kernel.sh /opt/lexichron/install_ui.sh
+    chmod 755 /opt/lexichron/register_kernel.sh /opt/lexichron/new_project.sh /opt/lexichron/host_bridge.sh /opt/lexichron/host_update.sh /opt/lexichron/host_kernel.sh /opt/lexichron/install_ui.sh
 
     # Notebook execution without a browser (used for batch runs via nbconvert),
     # and pytest so the image can run the package's test suite.
@@ -132,32 +133,16 @@ From: {{ BASE }}
     done
 
     # -------------------------------------------------------------------------
-    # NLTK Swadesh list (model alignment)
-    # -------------------------------------------------------------------------
-    # NLTK (3.9.2+) refuses to install into, or load from, a directory other
-    # accounts can write to, and fakeroot builds create directories
-    # group-writable: make it private before the download, and check the
-    # download succeeded (nltk.download() reports failure by returning False)
-    mkdir -p /usr/local/share/nltk_data
-    chmod -R go-w /usr/local/share/nltk_data
-    python -c "import nltk, sys; sys.exit(0 if nltk.download('swadesh', download_dir='/usr/local/share/nltk_data') else 1)"
-    chmod -R go-w /usr/local/share/nltk_data
-
-    # -------------------------------------------------------------------------
     # Sanity checks: fail the build if any resource is missing.
     # -------------------------------------------------------------------------
     export PYENCHANT_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu/libenchant-2.so.2
-    export NLTK_DATA=/usr/local/share/nltk_data
     python - <<'EOF'
 import enchant, rocks_shim, spacy, gensim
-from nltk.corpus import swadesh
 langs = sorted(enchant.list_languages())
 for required in ["en_US", "ru_RU", "fr_FR", "de_DE", "es_ES", "it_IT"]:
     assert required in langs, f"missing hunspell dictionary {required}: {langs}"
-assert swadesh.words("en")[:1]
-import ngramprep.ngram_filter.filters.core_cy
+import ngramprep.ngram_prepare.kernel_cy
 import ngramprep.utilities.count_items
-import daviesprep.davies_filter.filters.core_cy
 print("enchant languages:", langs)
 # JAX: the build machine has no GPU, so this checks the CPU backend, double
 # precision and both samplers' imports; the CUDA plugin must be installed
@@ -186,7 +171,6 @@ EOF
     export PYENCHANT_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu/libenchant-2.so.2
     export DICPATH=/usr/share/hunspell
     export LEXICHRON_DATA_DIR=/opt/lexichron/data
-    export NLTK_DATA=/usr/local/share/nltk_data
     # Keep BLAS from oversubscribing when the pipelines spawn worker processes
     export OMP_NUM_THREADS=${OMP_NUM_THREADS:-1}
     export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
@@ -205,12 +189,12 @@ EOF
     exec python "$@"
 
 %test
-    python -c "import ngramprep, daviesprep, train, analyze; print('lexichron import OK')"
+    python -c "import ngramprep, lexichron; print('lexichron import OK')"
     lexichron --version
     lexichron acquire /opt/lexichron/examples/lexichron.yaml --dry-run
     # The unit tests are run by the CI workflow with `apptainer exec ... pytest`,
     # because a failing %test section does not fail `apptainer build`/`test`.
-    bash -n /opt/lexichron/register_kernel.sh /opt/lexichron/new_project.sh /opt/lexichron/host_bridge.sh /opt/lexichron/install_ui.sh
+    bash -n /opt/lexichron/register_kernel.sh /opt/lexichron/new_project.sh /opt/lexichron/host_bridge.sh /opt/lexichron/host_update.sh /opt/lexichron/install_ui.sh
     python -c "import textual, lexichron.ui.app"
     # A project environment can be created and sees lexichron through the image
     python -m venv --system-site-packages /tmp/lexichron-test-venv

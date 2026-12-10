@@ -4,7 +4,7 @@ figures of the run. It travels with the database (copy or archive the
 directory and the record comes along), unlike the progress records under
 ``.lexichron/runs/``, which are working files.
 
-The filter stage's record includes a digest of the raw database's record,
+The Prepare stage's record includes a digest of the raw database's record,
 so a pivoted database describes its whole chain back to Google's files.
 """
 from __future__ import annotations
@@ -72,16 +72,22 @@ def build_record(stage: str, settings: Dict[str, Any], doc: Dict[str, Any]) -> D
     else:
         figures = {k: v for k, v in counters.items()}
         figures.setdefault("work_units", int(doc.get("files_total", 0)))
-        # A filter run's count check (ngramprep.ngram_filter.pipeline.orchestrator):
-        # the destination against what the units emitted, and what they read
-        # against what the source holds.
+        # A Prepare run's count check (ngramprep.ngram_prepare.pipeline):
+        # the destination against what the units emitted, what they read
+        # against what the source holds, and, for a vocabulary, what the
+        # frequency rule left against what it removed.
         verification = doc.get("verification") or {}
-        if stage == "filter" and verification.get("status"):
+        if stage == "prepare" and verification.get("status"):
             ledger, found = verification.get("ledger") or {}, verification.get("database") or {}
             source = verification.get("source") or {}
+            frequency = verification.get("frequency") or {}
+            held = frequency.get("held") or found        # what the database holds now, after the frequency rule
             figures["counts"] = {"status": verification["status"],
-                                 "occurrences": found.get("match_total", ledger.get("match_total")),
-                                 "volume_counts": found.get("volume_total", ledger.get("volume_total")),
+                                 "occurrences": held.get("match_total", ledger.get("match_total")),
+                                 "volume_counts": held.get("volume_total", ledger.get("volume_total")),
+                                 "frequency": frequency.get("status"),
+                                 "tokens_removed_by_frequency": (frequency.get("removed") or {}).get("tokens"),
+                                 "occurrences_removed_by_frequency": (frequency.get("removed") or {}).get("match_total"),
                                  "ledger_occurrences": ledger.get("match_total"),
                                  "ledger_volume_counts": ledger.get("volume_total"),
                                  "values_reordered": int(ledger.get("reordered", 0)),
@@ -130,7 +136,22 @@ def _describe_inputs(stage: str, settings: Dict[str, Any], doc: Dict[str, Any]) 
             entry["provenance"] = summarize_upstream(upstream, digest(Path(source) / PROVENANCE_FILENAME))
         out["source"] = entry
     vocab = raw.get("vocabulary")
-    if vocab:
+    if vocab and os.path.isdir(str(vocab)):
+        # a prepared 1-gram database: fingerprinted by the list of its tokens that its run
+        # wrote beside it, and its own record says how it was made
+        entry = {"path": str(vocab)}
+        try:
+            with open(Path(vocab) / "vocabulary.txt", "rb") as fh:
+                data = fh.read()
+            entry["tokens"] = sum(1 for line in data.splitlines() if line.strip())
+            entry["sha256"] = hashlib.sha256(data).hexdigest()
+        except OSError:
+            pass
+        upstream = read_provenance(vocab)
+        if upstream:
+            entry["provenance"] = summarize_upstream(upstream, digest(Path(vocab) / PROVENANCE_FILENAME))
+        out["vocabulary"] = entry
+    elif vocab:
         entry = {"path": str(vocab)}
         try:
             with open(vocab, "rb") as fh:
@@ -140,12 +161,13 @@ def _describe_inputs(stage: str, settings: Dict[str, Any], doc: Dict[str, Any]) 
         except OSError:
             pass
         out["vocabulary"] = entry
-    elif stage == "filter" and "vocabulary" in raw:
-        out["vocabulary"] = None                        # rule filters only
-    if raw.get("always_include"):
-        out["always_include"] = str(raw["always_include"])
+    elif stage == "prepare" and "vocabulary" in raw:
+        out["vocabulary"] = None                        # the rules alone
+    for key in ("keep", "combine"):
+        if raw.get(key):
+            out[key] = str(raw[key])
     for key, value in raw.items():
-        if key in ("source", "vocabulary", "always_include") or not value:
+        if key in ("source", "vocabulary", "keep", "combine") or not value:
             continue
         if os.path.isfile(str(value)):                  # a dataset or other file: fingerprint it
             out[key] = {"path": str(value), "sha256": digest(Path(str(value)))}
@@ -206,9 +228,11 @@ def format_provenance(p: Dict[str, Any]) -> List[str]:
     if "vocabulary" in inputs:
         v = inputs["vocabulary"]
         lines.append("Vocabulary: " + (f"{v['path']} ({v.get('tokens', '?'):,} tokens, sha256 {v['sha256'][:12]}…)"
-                                       if v and v.get("sha256") else (v["path"] if v else "none (rule filters only)")))
-    if inputs.get("always_include"):
-        lines.append(f"Always kept: {inputs['always_include']}")
+                                       if v and v.get("sha256") else (v["path"] if v else "none (the rules alone)")))
+    if inputs.get("combine"):
+        lines.append(f"Combined: {inputs['combine']}")
+    if inputs.get("keep"):
+        lines.append(f"Kept as written: {inputs['keep']}")
     for key, v in inputs.items():
         if key.endswith("_dataset") and isinstance(v, dict):
             lines.append(f"{key.replace('_', ' ').capitalize()}: {v['path']}"
@@ -241,8 +265,10 @@ def format_provenance(p: Dict[str, Any]) -> List[str]:
                                                           ("not in vocabulary", "tokens_not_in_vocab"),
                                                           ("n-grams with too few real tokens", "ngrams_dropped_context"))
                  if fig.get(key)]
+        if fig.get("sequences_combined"):
+            lines.append(f"Combined: {fig['sequences_combined']:,} word sequences into one token each")
         if fig.get("tokens"):
-            lines.append(f"Dropped: {fig['tokens']:,} tokens seen; " + ", ".join(f"{n:,} {label}" for label, n in rules))
+            lines.append(f"Excluded: {fig['tokens']:,} tokens seen; " + ", ".join(f"{n:,} {label}" for label, n in rules))
         counts = fig.get("counts") if isinstance(fig.get("counts"), dict) else {}
         if counts.get("status"):
             text = {"verified": "verified against the work units' own totals",
@@ -256,6 +282,11 @@ def format_provenance(p: Dict[str, Any]) -> List[str]:
                      "unknown": "; the source's own total is not known"}.get(counts.get("source"), "")
             line += {"verified": "; kept and dropped add up to what was read",
                      "mismatch": "; KEPT AND DROPPED DO NOT ADD UP TO WHAT WAS READ"}.get(counts.get("balance"), "")
+            if counts.get("frequency") == "verified":
+                line += (f"; the frequency rule removed {int(counts.get('tokens_removed_by_frequency') or 0):,} tokens "
+                         f"and what is left adds up")
+            elif counts.get("frequency") == "mismatch":
+                line += "; THE VOCABULARY DOES NOT HOLD WHAT THE FREQUENCY RULE LEFT"
             lines.append(line)
     db = p.get("database") or {}
     if db.get("records") is not None:

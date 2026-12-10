@@ -21,14 +21,8 @@ check_compiler()
 
 extensions = [
     Extension(
-        "ngramprep.ngram_filter.filters.core_cy",
-        sources=["src/ngramprep/ngram_filter/filters/core_cy.pyx"],
-        language="c++",
-        extra_compile_args=["-O3", "-std=c++17"],
-    ),
-    Extension(
-        "daviesprep.davies_filter.filters.core_cy",
-        sources=["src/daviesprep/davies_filter/filters/core_cy.pyx"],
+        "ngramprep.ngram_prepare.kernel_cy",
+        sources=["src/ngramprep/ngram_prepare/kernel_cy.pyx"],
         language="c++",
         extra_compile_args=["-O3", "-std=c++17"],
     ),
@@ -40,8 +34,8 @@ extensions = [
     Extension(
         "ngramprep.utilities.count_items",
         sources=["src/ngramprep/utilities/count_items.pyx"],
-        language="c++",  # or "c" if your code is C, not C++
-        extra_compile_args=["-O3", "-std=c++17"],  # adjust if not C++
+        language="c++",
+        extra_compile_args=["-O3", "-std=c++17"],
     ),
 ]
 

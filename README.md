@@ -2,7 +2,7 @@
 
 Tools for studying semantic change with word embeddings trained on large
 historical corpora. lexichron acquires Google Books Ngrams (1- to 5-grams) or
-one of Mark Davies' corpora (COHA so far), filters and normalizes the text,
+one of Mark Davies' corpora (COHA so far), transforms and filters the text,
 searches word2vec hyperparameters for stable models, trains each year as an
 ensemble of replicate models, and measures your words' time series with
 error bars from those ensembles.
@@ -17,9 +17,10 @@ write.
 - [The pipeline](#the-pipeline)
 - [What you need](#what-you-need)
 - [Install](#install)
+- [Updating](#updating)
 - [Getting started](#getting-started)
 - [The terminal interface](#the-terminal-interface)
-- [The stages](#the-stages): [Acquire](#acquire), [Filter](#filter),
+- [The stages](#the-stages): [Acquire](#acquire), [Prepare](#prepare),
   [Tune](#tune), [Train](#train), [Measure](#measure)
 - [Treatments](#treatments)
 - [Davies corpora (COHA)](#davies-corpora-coha)
@@ -38,8 +39,8 @@ Five stages, each run from the terminal interface, from one settings file
 
 | Stage | What it does |
 |---|---|
-| `acquire` | Downloads a Google Books release (or reads a Davies corpus you hold) into a database of per-year counts. Can join word sequences into single tokens as it reads ("working class" → `working-class`). |
-| `filter` | Lowercases, lemmatizes and filters tokens (stopwords, non-alphabetic, short words, a vocabulary). Run on 1-grams it writes a vocabulary; run on 2-5-grams it writes them by year, which is what training reads. |
+| `acquire` | Downloads a Google Books release (or reads a Davies corpus you hold) into a database of per-year counts. |
+| `prepare` | Transforms the tokens (joins word sequences such as "working class" into `working-class`, lowercases, lemmatizes) and excludes what you do not want (stopwords, non-alphabetic, short and rare words). Run on 1-grams it makes the vocabulary; run on 2-5-grams it holds them to that vocabulary and writes them by year, which is what training reads. |
 | `tune` | Trains a grid of word2vec settings on a few sampled years and scores each for stability and quality. It suggests a setting and leaves the choice to you. |
 | `train` | Trains the chosen setting for every year as an ensemble of replicate models and reports each year's noise. |
 | `measure` | Computes a number for your words in every replicate (a projection onto an axis, a similarity, a frequency) and writes each word's series with standard errors. |
@@ -47,7 +48,7 @@ Five stages, each run from the terminal interface, from one settings file
 N-gram corpora can be English, Chinese (simplified), French, German, Hebrew,
 Italian, Russian or Spanish. A Davies corpus goes through the same stages;
 only acquisition differs. Every stage resumes after an interruption, and
-acquire and filter check that their output holds exactly the counts they
+acquire and prepare check that their output holds exactly the counts they
 read.
 
 ## What you need
@@ -60,7 +61,7 @@ read.
   *Run* tab, which is realistic for a small corpus (COHA, or Google's
   1-grams) and not for the 5-grams.
 - Many cores (30 or more recommended for the large corpora).
-- Memory: acquisition needs about 3 GB plus up to 1 GB per worker; filtering
+- Memory: acquisition needs about 3 GB plus up to 1 GB per worker; preparing
   about 0.9 GB per worker plus 4 GB. 80 GB or more is comfortable for 5-grams.
 - Disk: several TB for the largest corpora, on fast storage, plus a few GB
   of node-local temporary space (`$TMPDIR`).
@@ -81,9 +82,27 @@ This pulls the current release image (about 4 GB) into `$SCRATCH/lexichron/`
 Nothing is compiled, and both commands find Apptainer or Singularity
 themselves. If the login nodes' network is slow, run the installer on a
 compute node. To install a particular version, download `install.sh` and
-run `LEXICHRON_VERSION=0.16.4 bash install.sh`. To update, run the installer
-again. More options, and what to do when a download breaks:
+run `LEXICHRON_VERSION=0.16.4 bash install.sh`. More options, and what to do when a download breaks:
 [docs/projects.md](docs/projects.md#the-installers-options).
+
+## Updating
+
+When a newer release exists, the UI shows an **Update to X.Y.Z** button in
+its top bar. Press it and the UI closes, downloads the new image in the
+terminal, and opens again. From a shell, `lexichron update` does the same,
+and `lexichron update --check` only says what exists.
+
+- A release that changes only the third number (0.17.0 to 0.17.1) leaves
+  your settings files, corpora, searches and ensembles usable.
+- A release that changes the first or second number (0.17 to 0.18) does not
+  read work made by the older one: you write the settings again and rerun
+  the pipeline from Prepare. The update says so before it installs
+  anything. Finish, or set aside, what depends on the older version first.
+
+Jobs already queued or running keep the image they were written for. The
+update lists image files nothing uses any more and asks before deleting
+them. A project made for notebooks is updated on its own, when its work
+allows: see [Working from notebooks](#working-from-notebooks).
 
 ## Getting started
 
@@ -103,17 +122,16 @@ example `eng-us`) and n-gram size 1, and press *Create*. The Acquire form
 opens; its defaults are sensible. On the *Submit* tab, enter your Slurm
 account and press *Submit to Slurm*. The *Progress* tab follows the job.
 
-**4. Filter them into a vocabulary.** In the treatment dropdown choose *New
+**4. Prepare them into a vocabulary.** In the treatment dropdown choose *New
 treatment…* and give it a name (see [Treatments](#treatments); a name for
-your project will do). The Filter form opens. Set the vocabulary size, add
-any words you must not lose to *Always keep*, and submit. This writes the
-list of words everything later is restricted to.
+your project will do). The Prepare form opens. Set the vocabulary size, add
+any words you must not lose to *Keep as written*, and submit. What is left
+is the set of words everything later is restricted to.
 
-**5. Acquire and filter the 5-grams.** Press *New corpus* again with n-gram
+**5. Acquire and prepare the 5-grams.** Press *New corpus* again with n-gram
 size 5, and submit Acquire as before. This is the large download. When it
-is done press *Filter*; the interface offers the treatment name you used
-for the 1-grams, and the 5-grams are filtered against that treatment's
-vocabulary.
+is done press *Prepare*; the interface offers the treatment name you used
+for the 1-grams, and the 5-grams are held to that treatment's vocabulary.
 
 **6. Tune.** Choose the *Tune* stage, name the search, pick the values to
 try for each hyperparameter, and submit. The *Inspect* tab shows the scores
@@ -146,7 +164,7 @@ Two bars sit above the tabs:
   given the choices to its left. A message appears in the box's bottom
   border only when something is in the way, such as nothing acquired yet.
   *New corpus* sets up one that does not exist yet.
-- **Stage**: Acquire, Filter, Tune, Train or Measure. A stage whose input is
+- **Stage**: Acquire, Prepare, Tune, Train or Measure. A stage whose input is
   missing is greyed out, with the reason as its tooltip.
 
 The tabs:
@@ -184,10 +202,6 @@ parallel; more workers finish sooner.
 
 - `ngram_type`: tagged n-grams (`working_NOUN`) or untagged. Tagged ones
   give better lemmas later.
-- `combined_multigrams`: word sequences to join into one token as the files
-  are read. `working class` becomes `working-class`, and `a . i . => A.I.`
-  names the token itself. Where several raw n-grams become the same token,
-  their counts are added.
 - `workers`: how many files are processed at once.
 
 **What can go wrong.**
@@ -200,72 +214,90 @@ parallel; more workers finish sooner.
   equal what the files contributed (`verify_counts`, on by default). A
   failure means the database should not be used; acquire it again.
 
-### Filter
+### Prepare
 
-**What it does.** Turns the acquired database into a normalized one. The
-stage runs twice for a corpus:
+**What it does.** Turns the acquired database into the one the later
+stages read. It changes tokens (*transform*) and drops them (*exclude*),
+and the stage runs twice for a corpus:
 
-1. On the **1-grams** it writes the vocabulary: the most frequent words
-   after normalizing, as `1grams_processed.db/whitelist.txt`.
+1. On the **1-grams** it makes the vocabulary. `1grams_processed.db` ends
+   up holding the tokens that pass every rule, the vocabulary size last,
+   and nothing else. A list of them is written inside it as
+   `vocabulary.txt`, for you to read.
 2. On the **longer n-grams** it keeps the tokens in that vocabulary and
    writes `<n>grams_pivoted.db`, organized by year, which is what training
    reads.
 
-A token that is filtered out becomes `<UNK>`, so the n-gram keeps its
-shape.
+In the longer n-grams a token that is excluded becomes `<UNK>`, so the
+n-gram keeps its shape.
 
 **Settings that matter.** The form groups them by what they do.
 
-- **Transform** applies to every token: lowercasing, lemmatizing (*women*
-  becomes *woman*), and optionally binning years together (`bin_size`).
-  For tagged English n-grams the part-of-speech tag decides between lemmas
-  where it can: *building* the noun stays *building*, while *building* the
-  verb becomes *build*.
+- **Transform** is what is done to every token, in this order: joining
+  word sequences into one token (`combine`, below), lowercasing, and
+  lemmatizing (*women* becomes *woman*). Years can be binned together
+  (`bin_size`). For tagged English n-grams the part-of-speech tag decides
+  between lemmas where it can: *building* the noun stays *building*, while
+  *building* the verb becomes *build*.
+- **Keep as written** (`keep`) is one list of tokens that are exempt from
+  all of it; see below.
 - **Exclude** is what is dropped: stopwords, tokens that are not purely
-  letters, tokens shorter than `min_len`, and (for longer n-grams) tokens
-  outside the vocabulary. Last, an n-gram with fewer than
+  letters, tokens shorter than `min_len`, and, for 1-grams, every token
+  that is not among the `vocabulary_size` most frequent (optionally
+  counting only words present in every year of a range). For longer
+  n-grams the one rule is the vocabulary. Last, an n-gram with fewer than
   `min_context_tokens` real tokens left is dropped whole.
-- **Build vocabulary** (1-grams only): how many words to keep
-  (`output_vocabulary_top_n`), and optionally only words present in every
-  year of a range.
 
-**Always keep** (`always_include`) names tokens that are kept whatever the
-Exclude rules say. Use it for the words your study depends on: listed in
-the 1-gram run, a word joins the vocabulary whatever its frequency, and so
-survives in the longer n-grams too.
+**Keep as written** names the tokens your study depends on. Write each one
+as it should appear in the database: nothing changes it, and no rule
+excludes it, the vocabulary size included.
 
-- An entry is matched against the word as it appears in the data, in any
-  capitalization: `he` keeps *He* and *HE*. Mark an entry *Match case* when
-  capitalization matters: `AI` then keeps *AI* but not *ai*.
-- A plural that lemmatizing folds into a listed singular needs no entry of
-  its own: `nurse` covers *nurses*.
-- A different word does need one: `he` does not keep *him*.
-- Tokens joined at Acquire (`combined_multigrams`) are always kept and never
-  lemmatized. To fold a plural, say so where the token is made (`human
-  beings => human-being`).
+- `boys` keeps the plural apart from *boy*. Without the entry, lemmatizing
+  folds *boys* into *boy*. With it, *boys*, *Boys* and *BOYS* all become
+  `boys`.
+- `Boys`, with a capital, keeps that spelling alone and writes it as it
+  is. An entry with a capital always means exactly that spelling.
+- `boy` changes nothing about *boys*, which still becomes *boy*; it
+  guarantees `boy` its place however rare it is. So `nurse` is enough to
+  keep *nurse* and *nurses* together.
+- A different word needs its own entry: `he` does not keep *him*.
 
-**Long lists.** The keep list and the combined multigrams are stored in the
-settings file, which is the record of how a corpus was made. To bring in a
-list you have as a text file (one entry per line; blank lines and lines
-starting with `#` are skipped), open the list's editor with *Edit…*, type
-the file's path and press *Import*. *Export* writes the list out in the
-same form, to edit elsewhere or import into another treatment. From the
-command line, `always_include_file` (Filter) and `combined_multigrams_file`
-(Acquire) read such a file each time the stage runs.
+Set the list where the vocabulary is made, on the 1-grams. The longer
+n-grams of the same treatment use that list without being told, so the two
+are always transformed alike.
+
+**Combine sequences** (`combine`, longer n-grams) joins words that belong
+together. `working class` becomes `working-class`, and `a . i . => A.I.`
+names the token itself. A sequence written in lowercase matches the words
+however the text capitalizes them; one with a capital (`New York`) matches
+that spelling alone. The token is written as made: it is never lemmatized
+and never excluded, so to fold a plural say so in the entry (`human beings
+=> human-being`). Where several n-grams become the same, their counts are
+added.
+
+**Long lists.** Both lists are stored in the settings file, which is the
+record of how a treatment was made. To bring in a list you have as a text
+file (one entry per line; blank lines and lines starting with `#` are
+skipped), open the list's editor with *Edit…*, type the file's path and
+press *Import*. *Export* writes the list out in the same form, to edit
+elsewhere or import into another treatment. From the command line,
+`keep_file` and `combine_file` read such a file each time the stage runs.
 
 **What can go wrong.**
 
-- *No vocabulary.* Filtering longer n-grams needs the vocabulary from the
-  1-gram run of the same treatment. Filter the 1-grams first.
+- *No vocabulary.* Preparing longer n-grams needs the prepared 1-grams of
+  the same treatment. Prepare the 1-grams first.
 - *A resumed run is refused.* A resume must use the settings the run
-  started with. If you changed the rules, the keep list or the vocabulary,
-  start over with `mode: restart`.
-- *The vocabulary was lemmatized another way.* The 1-grams and the longer
-  n-grams must be lemmatized alike. Filter the 1-grams again with the
-  current settings.
+  started with. If you changed the rules, a list or the vocabulary size,
+  start over with `mode: restart`. After changing anything on the 1-grams,
+  prepare the longer n-grams again too.
+- *The vocabulary was made differently.* The 1-grams and the longer
+  n-grams must be lowercased and lemmatized alike. Give both the same
+  settings.
 - *The count check fails.* The run checks that it read everything in the
-  source, and that what it read equals what it kept plus what it dropped.
-  A failure means the database should not be used.
+  source, that what it read equals what it kept plus what it dropped, and
+  that the vocabulary holds exactly what the size rule left. A failure
+  means the database should not be used.
 
 The lemma rules in full: [docs/methods.md](docs/methods.md#lemmas-and-part-of-speech).
 
@@ -386,10 +418,11 @@ The error arithmetic and the reasoning:
 
 ## Treatments
 
-Two projects can need the same corpus filtered two ways: another keep list,
+Two projects can need the same corpus prepared two ways: another keep list,
+other word sequences combined,
 other rules, a different vocabulary size. The download does not depend on
-any of that, so the raw database is made once and shared. Each filtered
-version is a *treatment*: a name under which Filter, Tune, Train and
+any of that, so the raw database is made once and shared. Each prepared
+version is a *treatment*: a name under which Prepare, Tune, Train and
 Measure keep everything they write.
 
 ```
@@ -397,13 +430,13 @@ eng-us/1gram_files/
     1grams.db                          acquired once, shared
     lexichron.yaml                     the Acquire settings
     treatments/occfem/
-        1grams_processed.db            this treatment's 1-grams and vocabulary
+        1grams_processed.db            this treatment's vocabulary
         lexichron.yaml                 its settings
 eng-us/5gram_files/
     5grams.db                          acquired once, shared
     lexichron.yaml                     the Acquire settings for the 5-grams
     treatments/occfem/
-        5grams_pivoted.db              filtered against the vocabulary above
+        5grams_pivoted.db              held to the vocabulary above
         tuning/  models/               its searches and ensembles
         lexichron.yaml
 ```
@@ -411,23 +444,23 @@ eng-us/5gram_files/
 - **Starting one.** In the interface, choose *New treatment…* in the
   treatment dropdown and name it (letters, digits, `-` and `_`). Started
   while another treatment is in view, the new one begins as a copy of its
-  settings. Pressing Filter, Tune, Train or Measure on a corpus with no
+  settings. Pressing Prepare, Tune, Train or Measure on a corpus with no
   treatment chosen asks for one.
 - **Use the same name for the 1-grams and the longer n-grams.** A
-  treatment's n-grams are filtered against the vocabulary its own 1-gram
-  run wrote. If that vocabulary is missing the run stops and says so; it
+  treatment's n-grams are held to the vocabulary its own 1-gram
+  run made. If that vocabulary is missing the run stops and says so; it
   never borrows another treatment's.
 - **One settings file per treatment**, the record of how that version was
-  filtered, tuned, trained and measured. The Acquire settings are in the
+  prepared, tuned, trained and measured. The Acquire settings are in the
   corpus's own file, beside the raw database. To reproduce a treatment, a
   colleague needs both files.
 - **What a treatment cannot vary** is anything fixed at Acquire: tagged or
-  untagged tokens, the combined multigrams, a Davies corpus's genres. Those
+  untagged tokens, a Davies corpus's genres. Those
   need a database of their own.
 - **Deleting.** `mode: restart` under a treatment deletes that treatment's
   output only. Acquire's `overwrite_db` deletes the database every
-  treatment was filtered from, and the prompt lists them.
-- **Size.** Each treatment of the longer n-grams has its own filtered
+  treatment was prepared from, and the prompt lists them.
+- **Size.** Each treatment of the longer n-grams has its own prepared
   database, which for the English 5-grams is hundreds of gigabytes. 1-gram
   treatments are small.
 
@@ -457,16 +490,16 @@ acquire:
 ```
 
 - **Two databases, in this order.** `unit: tokens` holds the corpus's single
-  words, like Google's 1-grams: filtering it builds the vocabulary. `unit:
-  sentences` holds the running text, which is filtered against that
-  vocabulary and is what tune, train and measure read. Acquire and filter
-  the tokens, then acquire and filter the sentences.
+  words, like Google's 1-grams: preparing it makes the vocabulary. `unit:
+  sentences` holds the running text, which is held to that
+  vocabulary and is what tune, train and measure read. Acquire and prepare
+  the tokens, then acquire and prepare the sentences.
 - **Use the same `ngram_type` and `genres` for both.** Nothing checks the
   genres for you.
 - **Genres are fixed when the corpus is acquired.** Another selection needs
   another `db_path_stub`.
 - **Bin the years.** One year of COHA is too little text for a stable
-  model, so set the filter's `bin_size` (5 or 10) on both the tokens and
+  model, so set Prepare's `bin_size` (5 or 10) on both the tokens and
   the sentences. Training then makes one ensemble per bin, named by the
   bin's first year.
 - **Rare words.** A word can be present in a bin and still too thin to
@@ -474,7 +507,7 @@ acquire:
 
 ```
 {db_path_stub}/coha/
-    token_files/       tokens.db, tokens_processed.db (with whitelist.txt), lexichron.yaml
+    token_files/       tokens.db, tokens_processed.db (with vocabulary.txt), lexichron.yaml
     sentence_files/    sentences.db, sentences_pivoted.db, tuning/, models/, lexichron.yaml
 ```
 
@@ -490,12 +523,12 @@ the interface's *Save settings* writes the same file.
 
 ```bash
 lexichron acquire lexichron.yaml                       # download and ingest
-lexichron filter lexichron.yaml                        # filter the acquired database
+lexichron prepare lexichron.yaml                       # prepare the acquired database
 lexichron tune lexichron.yaml                          # hyperparameter search
 lexichron train lexichron.yaml                         # the final models
 lexichron measure lexichron.yaml                       # your words' series
 lexichron acquire lexichron.yaml --set acquire.workers=20   # override a setting
-lexichron filter lexichron.yaml --dry-run              # show the call, don't run it
+lexichron prepare lexichron.yaml --dry-run             # show the call, don't run it
 ```
 
 Misspelled or missing settings are reported before anything runs. When the
@@ -523,7 +556,7 @@ out = measure_series(5, "20200217", "eng-us", "/scratch/me/NLP_corpora/Google_Bo
                      ensemble="my-ensemble", name="gender", kind="projection",
                      words=["doctor", "nurse", "engineer"],
                      positive=["he", "him", "man", "men"], negative=["she", "her", "woman", "women"])
-import pandas as pd
+import pandas as pd     # not part of lexichron: %pip install pandas
 series = pd.read_csv(f"{out}/series.tsv", sep="\t")      # year, word, mean, se, n, ...
 ```
 
@@ -545,12 +578,15 @@ and registers a Jupyter kernel. Then:
   (my-project | lexichron 0.16.4)* from the kernel menu. The `notebooks/`
   folder of the repository has examples to copy.
 - **Add packages** with `%pip install <package>` in a notebook. They go
-  into the project's `.venv` and persist.
+  into the project's `.venv` and persist. The image holds what lexichron
+  itself needs and no analysis libraries, so pandas, matplotlib and the
+  like are yours to add.
 - **Run a script** with `/path/to/project/.venv/host-python my_script.py`,
   which works in Slurm batch scripts too.
-- **Update to a new release** by installing it and running `new-project`
-  again on the same directory with the new image. Your packages, data and
-  notebooks are kept.
+- **Update to a new release** with `lexichron update --project
+  /path/to/project`, or with the Update button of the project's own UI
+  (`.venv/lexichron-ui`). Your packages, data and notebooks are kept, and
+  the notebooks keep their kernel: restart it to run the new release.
 
 The image also carries JAX with GPU support, NumPyro and BlackJAX, for
 statistical models fitted on lexichron's output. Details of all of this:
@@ -565,13 +601,13 @@ so one settings file serves everyone on a cluster.
 ```
 {db_path_stub}/{release}/{name}/{N}gram_files/
     {N}grams.db                 the n-grams as downloaded (acquire)
-    1grams_processed.db         filtered 1-grams (filter)
-    1grams_processed.db/whitelist.txt   the vocabulary built from them
-    {N}grams_pivoted.db         filtered 2-5-grams by year: what training reads (filter)
+    1grams_processed.db         the vocabulary: the prepared 1-grams (prepare)
+    1grams_processed.db/vocabulary.txt   a list of its tokens, most frequent first
+    {N}grams_pivoted.db         prepared 2-5-grams by year: what training reads (prepare)
     tuning/<name>/              a hyperparameter search (tune)
     models/<name>/              an ensemble of final models (train)
     models/<name>/measures/<name>/      a measure's series (measure)
-    logs/                       one log per filter run
+    logs/                       one log per prepare run
     lexichron.yaml              the settings
     .lexichron/runs/            progress records of every run
 ```
@@ -586,7 +622,7 @@ Every database a stage finishes carries a record of how it was made: which
 stage and which lexichron version, when and under which Slurm job, every
 setting, what it was made from, and the run's figures (records read, kept,
 and dropped by each rule). The record travels with the database when it is
-copied or archived, and a filtered database's record describes the whole
+copied or archived, and a prepared database's record describes the whole
 chain back to Google's files. So the numbers for a methods section come
 from the data itself: `lexichron inspect <database> --info` prints the
 record, and the *Inspect* tab shows it under *How it was made*.
@@ -596,10 +632,10 @@ record, and the *Inspect* tab shows it under *How it was made*.
 | Page | For |
 |---|---|
 | [docs/methods.md](docs/methods.md) | What the stages compute and why: lemma rules, every tuning score, the replicate design and its error arithmetic |
-| [docs/reference.md](docs/reference.md) | The full detail of the command line, acquire, filter, treatments, Davies corpora, the interface and the output files |
+| [docs/reference.md](docs/reference.md) | The full detail of the command line, acquire, prepare, treatments, Davies corpora, the interface and the output files |
 | [docs/projects.md](docs/projects.md) | Project environments, launchers, GPUs and JAX, installer options |
-| [docs/architecture.md](docs/architecture.md) | How acquire, filter and the training scheduler work inside, and how counts are checked |
-| [docs/upgrading.md](docs/upgrading.md) | Notes for projects begun on older versions, and the older notebooks |
+| [docs/architecture.md](docs/architecture.md) | How acquire, prepare and the training scheduler work inside, and how counts are checked |
+| [docs/upgrading.md](docs/upgrading.md) | Notes for projects begun on older versions |
 | [docs/development.md](docs/development.md) | Installing from source to change the code |
 
 ## Citation

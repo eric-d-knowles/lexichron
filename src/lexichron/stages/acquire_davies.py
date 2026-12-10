@@ -2,7 +2,7 @@
 
 The corpus's own files, which the user holds under licence, are read into
 a raw database of text units by year: the same shape as a raw n-gram
-database, with a sentence where an n-gram would be, so the filter, tune,
+database, with a sentence where an n-gram would be, so the prepare, tune,
 train and measure stages work on it as they do on n-grams. The machinery
 is the n-gram acquisition's: one sorted SST file per archive ingested with
 its marker, a mandatory compaction, and a count check of the finished
@@ -50,12 +50,12 @@ def acquire_davies(
         unit: What a record is. ``sentences`` (default): a unit of running
             text, which the models are trained on. ``tokens``: a single
             token, the counterpart of Google's 1-grams, from which the
-            filter builds the vocabulary. A corpus is acquired once as
+            preparation makes the vocabulary. A corpus is acquired once as
             each, into ``<name>/sentence_files/`` and ``<name>/token_files/``;
             use the same ngram_type and genres for both.
         ngram_type: ``tagged`` reads the word/lemma/part-of-speech edition
             (``wlp/``) and stores each token with a coarse tag (``building_NOUN``),
-            which the filter uses for lemmas as it does with tagged n-grams;
+            which the Prepare stage uses for lemmas as it does with tagged n-grams;
             ``untagged`` reads the plain-text edition (``text/``) and stores
             bare words. The two editions hold the same text.
         genres: Keep only documents of these genres (COHA: fic, mag, news,

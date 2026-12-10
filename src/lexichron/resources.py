@@ -37,7 +37,7 @@ def available_cpus() -> int:
 # process holds the vocabulary and the model; the corpus writer and the
 # scorer are in the parent.
 #
-# Filter, measured on the eng 5-grams (2026-11-17, each worker's own memory
+# Prepare, measured on the eng 5-grams (2026-11-17, each worker's own memory
 # sampled every 2 s as PSS, which does not count shared pages twice):
 # a worker holds about 280 MB while it scans (the lemmatizer's model, the
 # source opened with a small cache, the batch it is filling), and at the end
@@ -55,14 +55,14 @@ def available_cpus() -> int:
 # cache from the spool files, which is reclaimed under pressure and is not
 # part of the need.
 ACQUIRE_BASE, ACQUIRE_PER_WORKER, ACQUIRE_CHUNK_ENTRIES = 3_000, 600, 200_000
-FILTER_BASE = 4_000
-FILTER_PER_WORKER = 400            # a run keyed by n-gram (the unigram run): scanning, and a small merge
-FILTER_PER_WORKER_PIVOT = 900      # a pivoted run: the end-of-unit merge of a thousand or two parts
+PREPARE_BASE = 4_000
+PREPARE_PER_WORKER = 400            # a run keyed by n-gram (the unigram run): scanning, and a small merge
+PREPARE_PER_WORKER_PIVOT = 900      # a pivoted run: the end-of-unit merge of a thousand or two parts
 # A Davies corpus (COHA, 2026-11-24): acquisition with 20 workers peaked under
-# 4.7G and the pivoting sentence filter with 20 under 6.4G by Slurm's MaxRSS,
+# 4.7G and preparing the sentences (pivoted) with 20 under 6.4G by Slurm's MaxRSS,
 # which overcounts; a worker's documents and its spooled units are small.
 DAVIES_ACQUIRE_BASE, DAVIES_ACQUIRE_PER_WORKER = 2_000, 300
-DAVIES_FILTER_PER_WORKER_PIVOT = 500
+DAVIES_PREPARE_PER_WORKER_PIVOT = 500
 TUNE_BASE, TUNE_PER_TRAINER = 3_000, 600
 TRAIN_PER_WRITER = 500          # a corpus writer streams the pivoted database with a small cache
 
@@ -87,7 +87,7 @@ def fmt_gb(mb: int) -> str:
 class MemoryEstimate:
     need_mb: int
     have_mb: Optional[int]        # None when the memory setting could not be read
-    processes: int                # workers (acquire, filter) or trainers (tune)
+    processes: int                # workers (acquire, prepare) or trainers (tune)
     noun: str                     # "worker" / "training process"
     per_mb: int
     base_mb: int
@@ -134,7 +134,7 @@ def memory_estimate(stage: str, kwargs: Dict[str, Any], slurm: Dict[str, Any]) -
         fix = (f"Ask for {fmt_gb(need)}, or set acquire.workers to {fit_workers} (Advanced) so the script "
                f"does not tie the worker count to the {cpus} CPUs.")
         return MemoryEstimate(need, have, workers, "worker", per, base, fix)
-    if stage == "filter":
+    if stage == "prepare":
         workers = _int(kwargs.get("workers"), cpus)
         # Pivoted (one record per n-gram and year) unless told otherwise: the
         # stage's own default is to pivot everything longer than a unigram.
@@ -142,13 +142,13 @@ def memory_estimate(stage: str, kwargs: Dict[str, Any], slurm: Dict[str, Any]) -
         if pivot is None:
             pivot = kwargs.get("unit", "sentences") != "tokens" if kwargs.get("source") == "davies" \
                 else _int(kwargs.get("ngram_size"), 5) > 1
-        per = (DAVIES_FILTER_PER_WORKER_PIVOT if davies else FILTER_PER_WORKER_PIVOT) if pivot \
-            else FILTER_PER_WORKER
-        need = FILTER_BASE + per * workers
-        fit_workers = max(1, ((have or 0) - FILTER_BASE) // per) if have else 0
-        fix = (f"Ask for {fmt_gb(need)}, or set filter.workers to {fit_workers} so the script does not tie "
+        per = (DAVIES_PREPARE_PER_WORKER_PIVOT if davies else PREPARE_PER_WORKER_PIVOT) if pivot \
+            else PREPARE_PER_WORKER
+        need = PREPARE_BASE + per * workers
+        fit_workers = max(1, ((have or 0) - PREPARE_BASE) // per) if have else 0
+        fix = (f"Ask for {fmt_gb(need)}, or set prepare.workers to {fit_workers} so the script does not tie "
                f"the worker count to the {cpus} CPUs.")
-        return MemoryEstimate(need, have, workers, "worker", per, FILTER_BASE, fix)
+        return MemoryEstimate(need, have, workers, "worker", per, PREPARE_BASE, fix)
     if stage in ("tune", "train"):
         total = _int(kwargs.get("workers"), cpus)
         threads = max(1, _int(kwargs.get("workers_per_model"), 4))

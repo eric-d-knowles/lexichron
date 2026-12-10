@@ -42,3 +42,4 @@ src/**/build/
 src/ngramprep/ngram_acquire/io/parse_cy.c
 src/lexichron/_build.py
 apptainer-tmp/
+src/ngramprep/ngram_prepare/kernel_cy.cpp
