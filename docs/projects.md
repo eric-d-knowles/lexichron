@@ -37,6 +37,14 @@ In a notebook on the project's kernel, `%pip install rpy2 pymc`; from a shell,
 `.venv` and persist; `.venv/host-python -m pip freeze --local` lists them.
 Install on a login node if compute nodes have no internet access.
 
+What the image holds follows one rule: what lexichron runs on, and what a
+project could not reasonably get working on its own. So pandas, matplotlib
+and other analysis libraries are yours to add, since one command installs
+them anywhere and the project then owns their versions. JAX with GPU
+support and a C++ compiler are in the image, because the first has to match
+the CUDA libraries, the host's driver and how the container is started, and
+the second cannot be added from inside a container.
+
 ## Updating a project to a new release
 
 ```bash
