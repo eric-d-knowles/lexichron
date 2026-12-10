@@ -44,8 +44,16 @@ class ConfigError(ValueError):
 # Loading
 # ---------------------------------------------------------------------------
 
-def load_project(path: str | Path) -> Dict[str, Any]:
-    """Read a project YAML file into a nested dict."""
+def load_project(path: str | Path, *, unread: list | None = None) -> Dict[str, Any]:
+    """Read a project YAML file into a nested dict.
+
+    A section no stage reads is an error. The UI passes a list as ``unread``
+    instead: the names of such sections are appended to it and the sections
+    left out, so that a file written by an older version still opens (its
+    corpus, and the sections that are still read) and the UI can say what
+    it did not take. Nothing is translated: what the section held is set
+    again by hand.
+    """
     path = Path(path)
     if not path.exists():
         raise ConfigError(f"project file not found: {path}")
@@ -55,12 +63,15 @@ def load_project(path: str | Path) -> Dict[str, Any]:
         raise ConfigError(f"{path}: top level must be a mapping of sections")
     for name, section in data.items():
         if name not in SECTIONS:
+            if unread is not None:
+                unread.append(str(name))
+                continue
             # A section no stage reads would be ignored, and the stage would run on its
             # defaults without a word: a misspelled name must fail here instead.
             raise ConfigError(f"{path}: unknown section '{name}' (expected one of {', '.join(SECTIONS)})")
         if section is not None and not isinstance(section, dict):
             raise ConfigError(f"{path}: section '{name}' must be a mapping")
-    return data
+    return {name: section for name, section in data.items() if name in SECTIONS} if unread else data
 
 
 def apply_overrides(config: Dict[str, Any], overrides: list[str]) -> Dict[str, Any]:

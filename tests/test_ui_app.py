@@ -5,7 +5,7 @@ import pytest
 
 textual = pytest.importorskip("textual")
 
-from textual.widgets import Collapsible, Select  # noqa: E402
+from textual.widgets import Button, Collapsible, Select  # noqa: E402
 
 from lexichron.ui.app import NewCorpus, FixedValue, LexichronApp  # noqa: E402
 from ui_pick import notice, options, pick, shown  # noqa: E402
@@ -1549,3 +1549,42 @@ def test_a_save_writes_every_setting_the_stage_form_shows_defaults_included(tmp_
         _assert_clean(app)
 
     asyncio.run(scenario())
+
+
+def test_a_settings_file_from_an_older_version_opens_with_a_notice(tmp_path, monkeypatch):
+    """0.17.0 ended with a traceback here: the UI reopens the last settings
+    file, and every file an earlier version wrote has a 'filter' section."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "lexichron.yaml"
+    project.write_text(f"corpus:\n  release: '20200217'\n  name: eng-us\n  ngram_size: 5\n  db_path_stub: {tmp_path}\n"
+                       "filter:\n  min_len: 4\n  always_include: [he]\ntune:\n  years: [1990, 2000]\n"
+                       "slurm:\n  filter:\n    cpus: 40\n")
+
+    async def run():
+        app = LexichronApp(str(project), "acquire")
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            assert app.config["corpus"]["name"] == "eng-us" and "filter" not in app.config
+            assert app.config["tune"] == {"years": [1990, 2000]}            # what is still read is kept
+            note, severity = app._startup_notice
+            assert severity == "warning" and "'filter'" in note and "Prepare" in note and "upgrading.md" in note
+            for stage in ("prepare", "tune", "acquire"):
+                app.query_one(f"#stage-btn-{stage}", Button).press()
+                await pilot.pause()
+
+    asyncio.run(run())
+
+
+def test_a_settings_file_that_cannot_be_read_does_not_keep_the_ui_from_opening(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    project = tmp_path / "lexichron.yaml"
+    project.write_text("- just\n- a list\n")
+
+    async def run():
+        app = LexichronApp(str(project), "acquire")
+        async with app.run_test(size=(140, 50)) as pilot:
+            await pilot.pause()
+            assert app.explicit_project is None and "name" not in (app.config.get("corpus") or {})
+            assert app._startup_notice[1] == "error" and "top level must be a mapping" in app._startup_notice[0]
+
+    asyncio.run(run())

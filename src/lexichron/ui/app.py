@@ -1457,9 +1457,20 @@ class LexichronApp(App):
         # Settings files this session opened or wrote: Save replaces any other
         # file on disk only after asking (see ConfirmReplaceSettings).
         self._known_settings: set = set()
+        # What to tell the user once the screen is up about the file opened at the start.
+        self._startup_notice: Optional[Tuple[str, str]] = None
         if self.explicit_project and self.explicit_project.exists():
-            self.config = load_project(self.explicit_project)
-            self._known_settings.add(self.explicit_project.resolve())
+            try:
+                self.config, note = self._read_settings(self.explicit_project)
+            except ConfigError as exc:
+                # A file that cannot be read must not keep the UI from opening: the
+                # form starts empty, and Save asks before it replaces the file.
+                self._startup_notice = (f"Could not open the settings file, so the form is empty.\n{exc}", "error")
+                self.explicit_project = None
+            else:
+                self._known_settings.add(self.explicit_project.resolve())
+                if note:
+                    self._startup_notice = (note, "warning")
         self.loaded_dir: Optional[Path] = self._corpus_dir(self.config)
         stub = (self.config.get("corpus") or {}).get("db_path_stub")
         self._root_initial = str(stub) if stub else str(last_root() or "")
@@ -1931,6 +1942,8 @@ class LexichronApp(App):
         self.query_one("#corpus-block").border_title = "Corpus"
         if releases.can_update():
             self._check_release()
+        if self._startup_notice:
+            self.notify(self._startup_notice[0], severity=self._startup_notice[1], timeout=30)
         self._show_stage(self.stage)
         self.query_one(f"#stage-btn-{self.stage}", Button).focus()   # initial focus on the lit button
         jobs = self.query_one("#jobs", DataTable)
@@ -2804,15 +2817,34 @@ class LexichronApp(App):
         else:
             self.notify(f"New corpus {info.label}: fill in the Acquire settings, then Run or Submit")
 
+    @staticmethod
+    def _read_settings(path: Path) -> Tuple[Dict[str, Any], str]:
+        """A settings file's contents, and what to say about it if it holds
+        sections this version does not read (a file an older version wrote).
+        The file still opens: its corpus and the sections still read are
+        shown, and nothing is carried over from the others."""
+        unread: List[str] = []
+        cfg = load_project(path, unread=unread)
+        if not unread:
+            return cfg, ""
+        names = ", ".join(f"'{n}'" for n in unread)
+        return cfg, (f"{path.name} was written by an older lexichron: its section{'s' if len(unread) > 1 else ''} "
+                     f"{names} {'are' if len(unread) > 1 else 'is'} not read by {__version__}, and what "
+                     f"{'they' if len(unread) > 1 else 'it'} set is not carried over. The rest of the file is shown. "
+                     f"Set those settings again on the form (Filter is now Prepare); saving writes the file anew. "
+                     f"What changed: {releases.UPGRADING_URL}")
+
     def _open_corpus(self, info: CorpusInfo, stage: Optional[str] = None) -> None:
         """Make ``info`` the corpus everything acts on: its settings file
         opened if it has one, else a fresh form with its identity filled in."""
         if info.settings:
             try:
-                cfg = load_project(info.settings)
+                cfg, note = self._read_settings(info.settings)
             except ConfigError as exc:
                 self.notify(f"{info.settings}: {exc}", severity="error")
                 return
+            if note:
+                self.notify(note, severity="warning", timeout=20)
             self.explicit_project = info.settings.resolve()
             self._known_settings.add(self.explicit_project)
             remember_settings_path(info.settings)

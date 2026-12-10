@@ -11,7 +11,11 @@ Running `new-project` with the new image brings a project up to date (see
   again), write the settings anew (`examples/lexichron.yaml`; the section
   is `prepare`, the lists are `keep` and `combine`, the vocabulary settings
   are `vocabulary_size` and `vocabulary_year_range`), and run Prepare,
-  Tune, Train and Measure again, the 1-grams first. The notebook-era
+  Tune, Train and Measure again, the 1-grams first. The UI opens an older
+  settings file all the same: it shows the corpus and the sections still
+  read, names the ones it does not read (`filter`), and saving writes the
+  file anew. The command line refuses such a file, so that a stage never
+  runs on defaults in place of settings it did not take. The notebook-era
   `train`, `analyze` and `daviesprep` modules and their notebooks are gone:
   the stages replace them. COCA and the Movies corpus, which only they
   read, and analyses that compare vectors between years (drift, aligned

@@ -84,3 +84,16 @@ def test_a_section_no_stage_reads_is_refused(tmp_path):
         load_project(project)
     project.write_text("corpus:\n  name: eng-us\nprepare:\n  min_len: 4\nslurm:\n  cpus: 4\n")
     assert load_project(project)["prepare"] == {"min_len": 4}
+
+
+def test_the_ui_s_reading_leaves_such_a_section_out_and_names_it(tmp_path):
+    """The command line refuses the file; the UI opens what is still read and says what is not."""
+    from lexichron.config import load_project
+    project = tmp_path / "lexichron.yaml"
+    project.write_text("corpus:\n  name: eng-us\nfilter:\n  min_len: 4\ntune:\n  years: [1990, 2000]\n")
+    unread = []
+    cfg = load_project(project, unread=unread)
+    assert unread == ["filter"] and cfg == {"corpus": {"name": "eng-us"}, "tune": {"years": [1990, 2000]}}
+    unread = []
+    project.write_text("corpus:\n  name: eng-us\nprepare:\n  min_len: 4\n")
+    assert load_project(project, unread=unread)["prepare"] == {"min_len": 4} and unread == []
