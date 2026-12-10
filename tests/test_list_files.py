@@ -224,3 +224,36 @@ def test_sequences_are_imported_into_the_multigram_editor(tmp_path, monkeypatch)
     assert result[0] == ["working class", "US Army", "a . i . => A.I.", "human beings => human-being"]
     assert (tmp_path / "out.txt").read_text().splitlines() == [
         "working class", "US Army", "a . i . => A.I.", "human beings => human-being"]
+
+
+@pytest.mark.parametrize("height", [50, 40, 30, 24])
+@pytest.mark.parametrize("editor", ["keep", "mg"])
+def test_an_editor_s_buttons_stay_on_screen_whatever_the_terminal_s_height(editor, height):
+    """0.17.1 gave the rows a fixed 24 lines: on a terminal under 47 lines a
+    long list pushed OK and Cancel off the bottom, with no way to scroll to them."""
+    pytest.importorskip("textual")
+    import asyncio
+    from textual.app import App
+    from lexichron.ui.app import KeepListEditor, MultigramEditor
+
+    class Host(App):
+        def on_mount(self):
+            if editor == "keep":
+                self.push_screen(KeepListEditor([f"word{i:03d}" for i in range(80)]))
+            else:
+                self.push_screen(MultigramEditor([f"working class{i:03d} thing" for i in range(80)]))
+
+    async def run():
+        app = Host()
+        async with app.run_test(size=(120, height)) as pilot:
+            await pilot.pause()
+            await pilot.pause()
+            screen = app.screen
+            for name in ("ok", "cancel", "add"):
+                region = screen.query_one(f"#{editor}-{name}").region
+                assert region.height > 0 and region.y + region.height <= height, (name, region, height)
+            rows = screen.query_one(f"#{editor}-rows").region
+            assert rows.height >= 3 and rows.y + rows.height <= height
+            assert screen.query_one(f"#{editor}-note").display == (height >= 40)   # the explanation gives way first
+
+    asyncio.run(run())

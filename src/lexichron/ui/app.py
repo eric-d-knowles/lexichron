@@ -801,6 +801,35 @@ class ListEditor(ModalScreen[Optional[List[str]]]):
         self._shown = [(i, self._row(item)) for i, item in enumerate(self.items[:EDITOR_ROWS])]
         return [row for _, row in self._shown]
 
+    # -- the editor fits the terminal
+    def on_mount(self) -> None:
+        self.call_after_refresh(self._fit)
+
+    def on_resize(self) -> None:
+        self.call_after_refresh(self._fit)
+
+    def _fit(self) -> None:
+        """Give the rows what the terminal has left once everything else in
+        the box is counted, so that the buttons under them stay on screen
+        (a fixed height for the rows pushed OK off a terminal of 40 lines).
+        On a short terminal the explanation is hidden to make room, and on
+        one too short even for that the box itself scrolls."""
+        box = self.query_one(f"#{self.CSS_PREFIX}-box")
+        rows = self.query_one(f"#{self.CSS_PREFIX}-rows")
+        note = self.query_one(f"#{self.CSS_PREFIX}-note")
+        have = int(self.app.size.height * 0.9) - box.gutter.height
+        heights = {child: child.virtual_region_with_margin.height for child in box.children if child is not rows}
+        if note.display:
+            self._note_height = heights.get(note, 0)
+        others = sum(h for child, h in heights.items() if child is not note)
+        # The explanation is the one part a short terminal can do without: it gives way
+        # when keeping it would leave the rows fewer than eight lines.
+        show_note = have - others - getattr(self, "_note_height", 0) >= 8
+        if note.display != show_note:
+            note.display = show_note
+        room = have - others - (self._note_height if show_note else 0)
+        rows.styles.max_height = max(3, min(24, room))
+
     def _tools(self) -> ComposeResult:
         """The search box and the count, above the rows."""
         with Horizontal(classes="le-bar"):
@@ -1001,8 +1030,8 @@ class MultigramEditor(ListEditor):
 
     DEFAULT_CSS = """
     MultigramEditor { align: center middle; }
-    MultigramEditor > Vertical { width: 130; height: auto; max-height: 90%; border: thick $accent;
-                                 background: $surface; padding: 1 2; }
+    MultigramEditor > Vertical { width: 130; max-width: 100%; height: auto; max-height: 90%; border: thick $accent;
+                                 background: $surface; padding: 1 2; overflow-y: auto; }
     MultigramEditor #mg-title { text-style: bold; color: $accent; }
     MultigramEditor #mg-note, MultigramEditor #mg-error { color: $text-muted; margin: 1 0; height: auto; }
     MultigramEditor #mg-error { color: $warning; }
@@ -1051,7 +1080,7 @@ class MultigramEditor(ListEditor):
         return multigram_entry(item[0], item[1])
 
     def compose(self) -> ComposeResult:
-        with Vertical():
+        with Vertical(id="mg-box"):
             yield Static("Combine sequences", id="mg-title")
             yield Static("Each row is a run of up to five tokens, as the corpus's files tokenize them (A.I. is "
                          "A . I .), and the one token it becomes. The right-hand box shows that token: the words "
@@ -1173,8 +1202,8 @@ class KeepListEditor(ListEditor):
 
     DEFAULT_CSS = """
     KeepListEditor { align: center middle; }
-    KeepListEditor > Vertical { width: 90; height: auto; max-height: 90%; border: thick $accent;
-                                background: $surface; padding: 1 2; }
+    KeepListEditor > Vertical { width: 90; max-width: 100%; height: auto; max-height: 90%; border: thick $accent;
+                                background: $surface; padding: 1 2; overflow-y: auto; }
     KeepListEditor #keep-title { text-style: bold; color: $accent; }
     KeepListEditor #keep-note, KeepListEditor #keep-error { color: $text-muted; margin: 1 0; height: auto; }
     KeepListEditor #keep-error { color: $warning; }
@@ -1220,7 +1249,7 @@ class KeepListEditor(ListEditor):
         return item
 
     def compose(self) -> ComposeResult:
-        with Vertical():
+        with Vertical(id="keep-box"):
             yield Static("Keep as written", id="keep-title")
             yield Static("Write each token as it should appear in the database. No transform changes it and no "
                          "rule excludes it, the vocabulary size included. boys keeps the plural apart from boy: "
