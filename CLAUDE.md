@@ -215,7 +215,13 @@ in the image; tests create their own.
   token the transforms turn into an entry passes the rules. So `boys`
   keeps the plural apart, `Boys` keeps that spelling alone, and `boy`
   only guarantees boy its place. There is no second list and no
-  match-case switch: an entry with a capital is exact. `combine` is a
+  match-case switch: an entry with a capital is exact. An entry that ends
+  in a part-of-speech tag (`kind_ADJ`, by `sequences.TAGS`, the list the
+  kernel splits tokens by) is the word under that tag alone and is the one
+  token written with its tag; it is tried before a plain entry, and is
+  refused on a corpus acquired without tags. It is still an entry of the
+  one list, not a switch that tags every token: benchmarks and word lists
+  are plain words. `combine` is a
   transform of the treatment, not of the raw corpus (Acquire no longer
   combines anything): the kernel does it first, a lowercase sequence folds
   case when lowercasing is on, and the token is kept as made, never

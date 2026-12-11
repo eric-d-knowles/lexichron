@@ -263,6 +263,13 @@ def test_untagged_ngrams_are_recorded_as_lookup_lemmas(rocks, tmp_path, monkeypa
     assert made == [False, True, True]
     assert stage.source_is_untagged(tmp_path / "nowhere") is False          # no record: nothing is assumed
 
+    # an entry that names a part of speech has nothing to match where there are no tags
+    with pytest.raises(ValueError, match="kind_ADJ name a part of speech.*acquired without"):
+        stage.prepare_ngrams(1, "20200217", "eng", str(tmp_path / "untagged"), workers=2, mode="restart",
+                            spool_dir=str(tmp_path), keep=["cats", "kind_ADJ"])
+    stage.prepare_ngrams(1, "20200217", "eng", str(tmp_path / "tagged"), workers=2, mode="restart",
+                        spool_dir=str(tmp_path), keep=["cats", "kind_ADJ"])
+
     # untagged 2-grams against a vocabulary made from tagged unigrams: refused, and the remedy is not the setting
     stub = tmp_path / "mixed"
     source(stub, 1, "tagged", b"cats_NOUN")

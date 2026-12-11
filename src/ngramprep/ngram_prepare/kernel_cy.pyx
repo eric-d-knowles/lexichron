@@ -23,11 +23,10 @@ STAT_NGRAMS_DROPPED = 7    # n-grams dropped: fewer than min_context_tokens real
 STAT_COMBINED = 8          # word sequences combined into one token
 STAT_SLOTS = 9
 
-# Google Books Ngram tag vocabulary (for recognition/stripping)
-cdef set TAGS_VALID_G = {
-    b"NOUN", b"PROPN", b"VERB", b"ADJ", b"ADV",
-    b"PRON", b"DET", b"ADP", b"NUM", b"CONJ", b"X", b"."
-}
+# The tags a token can end in (for recognition/stripping); sequences.TAGS is
+# the one list, so a keep entry is tagged by the same test as a token
+from ngramprep.ngram_prepare.sequences import TAGS as _TAGS
+cdef set TAGS_VALID_G = {t.encode("ascii") for t in _TAGS}
 # Mapping Google Ngrams POS tags to spaCy POS tags for lemmatization
 cdef dict MAP_G_TO_WN = {
     b"NOUN": "NOUN",
@@ -188,6 +187,8 @@ cpdef bytes process_tokens(
     object vocabulary = None,
     object keep_exact = None,
     object keep_folded = None,
+    object keep_tagged = None,
+    object keep_tagged_folded = None,
     bytearray outbuf = None,
     unsigned long long[::1] stats = None,
     dict seq_exact = None,
@@ -204,7 +205,8 @@ cpdef bytes process_tokens(
       are left
 
     Returns b"" for an n-gram that is dropped. An excluded token is written
-    as <UNK>, so the n-gram keeps its shape. Tags are not written.
+    as <UNK>, so the n-gram keeps its shape. Tags are not written, except
+    on a token that keep_tagged names.
 
     keep_exact, keep_folded: the tokens kept as written. Each entry is a
         token as it should appear in the output. A token in the data whose
@@ -216,6 +218,13 @@ cpdef bytes process_tokens(
         kept as well. A kept token skips every exclusion rule. The tokens
         that combining makes are entries of keep_exact (the caller adds
         them), which is how they come through as made.
+    keep_tagged, keep_tagged_folded: the keep entries that name a part of
+        speech (kind_ADJ), matched like the others but against the word
+        with the token's own tag, and tried first: a token under that tag
+        whose word is the entry's, as written, lowercased (an entry in
+        keep_tagged_folded) or after the transform, is written as the
+        entry, tag included. The same word under another tag is not
+        touched by it.
     vocabulary: when given, a token that is not kept as written is excluded
         unless what it becomes is in this set, and the letters, length and
         stopword rules are not applied.
@@ -241,6 +250,10 @@ cpdef bytes process_tokens(
     cdef bint do_vocabulary = (vocabulary is not None)
     cdef bint do_keep = (keep_exact is not None)
     cdef bint do_keep_folded = (opt_lower and keep_folded is not None)
+    cdef bint do_keep_tagged = (keep_tagged is not None)
+    cdef bint do_keep_tagged_folded = (opt_lower and keep_tagged_folded is not None)
+    cdef bint has_tag
+    cdef bytes tagged_b
     cdef bint kept
     cdef bint do_alpha  = opt_alpha
     cdef bint do_shorts = opt_shorts
@@ -287,9 +300,11 @@ cpdef bytes process_tokens(
         # split the tag off at the last underscore, when what follows is one
         last_uscore = tok_b.rfind(b'_')
         wn_pos = None
+        has_tag = False
         if last_uscore > 0:
             tag_b = tok_b[last_uscore + 1:]
             if tag_b in TAGS_VALID_G:
+                has_tag = True
                 base_b = tok_b[:last_uscore]
                 wn_pos = MAP_G_TO_WN.get(tag_b, None)
             else:
@@ -301,7 +316,13 @@ cpdef bytes process_tokens(
         # exactly (nothing is done to it), or, lowercased, a lowercase entry
         # (it is lowercased and not lemmatized)
         kept = False
-        if do_keep and base_b in keep_exact:
+        if do_keep_tagged and has_tag and tok_b in keep_tagged:
+            kept = True
+            normalized_token = tok_b
+        elif do_keep_tagged_folded and has_tag and (base_b.lower() + b"_" + tag_b) in keep_tagged_folded:
+            kept = True
+            normalized_token = base_b.lower() + b"_" + tag_b
+        elif do_keep and base_b in keep_exact:
             kept = True
             normalized_token = base_b
         elif do_keep_folded and base_b.lower() in keep_folded:
@@ -323,8 +344,15 @@ cpdef bytes process_tokens(
                     normalized_token = normalized_token.lower()
             else:
                 normalized_token = base_b
-            # an entry reached by the ordinary transform (boys -> boy, with boy listed)
-            if do_keep and normalized_token in keep_exact:
+            # an entry reached by the ordinary transform (boys -> boy, with boy
+            # listed); one that names this token's tag first (kinder_ADJ ->
+            # kind_ADJ), and it is written with the tag
+            if do_keep_tagged and has_tag:
+                tagged_b = normalized_token + b"_" + tag_b
+                if tagged_b in keep_tagged:
+                    kept = True
+                    normalized_token = tagged_b
+            if not kept and do_keep and normalized_token in keep_exact:
                 kept = True
 
         # EXCLUDE: nothing for a kept token; the vocabulary alone where

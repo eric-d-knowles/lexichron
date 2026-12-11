@@ -263,7 +263,9 @@ HELP: Dict[str, str] = {
              "and Import and Export for a text file of one token per line. Write each token as it should appear "
              "in the database. boys keeps the plural apart from boy (boys, Boys and BOYS all become boys, with "
              "Lowercase on). Boys keeps that capitalized spelling alone. boy changes nothing about boys, which "
-             "still becomes boy, and guarantees boy its place. A listed token passes every rule under Exclude, "
+             "still becomes boy, and guarantees boy its place. On a corpus with part-of-speech tags, kind_ADJ "
+             "gives the adjective a token of its own, written kind_ADJ, and every other kind is still kind. "
+             "A listed token passes every rule under Exclude, "
              "the vocabulary size included. Set the list where the vocabulary is made (the 1-grams, a Davies "
              "corpus's tokens): longer n-grams held to that vocabulary use its list."),
     "keep_file": ("A text file of tokens read each time the stage runs and added to the list above: one per "

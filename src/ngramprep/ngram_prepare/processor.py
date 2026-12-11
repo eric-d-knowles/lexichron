@@ -6,7 +6,7 @@ from typing import Callable, Optional
 
 from .config import PrepareConfig
 from .kernel_cy import STAT_SLOTS, process_tokens
-from .sequences import keep_tables, sequence_tables, sequence_tokens
+from .sequences import keep_tables, keep_tagged_tables, sequence_tables, sequence_tokens
 
 __all__ = ["build_processor", "STAT_NAMES"]
 
@@ -25,6 +25,7 @@ def build_processor(cfg: PrepareConfig) -> Callable[[bytes], Optional[bytes]]:
     seq_exact, seq_folded, seq_firsts, seq_max_words = tables if tables else (None, None, None, 2)
     # the tokens combining makes are kept as made
     keep_exact, keep_folded = keep_tables(cfg.keep, cfg.lowercase, made=sequence_tokens(cfg.combine))
+    keep_tagged, keep_tagged_folded = keep_tagged_tables(cfg.keep, cfg.lowercase)
     outbuf = bytearray()
     stats = array.array("Q", [0] * STAT_SLOTS)
 
@@ -35,7 +36,8 @@ def build_processor(cfg: PrepareConfig) -> Callable[[bytes], Optional[bytes]]:
             opt_shorts=cfg.min_len > 1, opt_stops=stop_set is not None,
             opt_lemmas=cfg.lemmatize, min_len=cfg.min_len, min_context_tokens=cfg.min_context_tokens,
             stop_set=stop_set, lemma_gen=cfg.lemma_gen, vocabulary=cfg.vocabulary,
-            keep_exact=keep_exact, keep_folded=keep_folded, outbuf=outbuf, stats=stats,
+            keep_exact=keep_exact, keep_folded=keep_folded, keep_tagged=keep_tagged,
+            keep_tagged_folded=keep_tagged_folded, outbuf=outbuf, stats=stats,
             seq_exact=seq_exact, seq_folded=seq_folded, seq_firsts=seq_firsts, seq_max_words=seq_max_words,
         )
         return out or None

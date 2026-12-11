@@ -1257,7 +1257,8 @@ class KeepListEditor(ListEditor):
                          "spelling alone. boy leaves boys to become boy as usual, and guarantees boy its place. "
                          "A token is kept when its spelling in the data is the entry, when it is the entry "
                          "but for capitals (a lowercase entry, Lowercase on), or when the transforms turn it "
-                         "into the entry.", id="keep-note")
+                         "into the entry. With tagged tokens, kind_ADJ gives the adjective its own token, "
+                         "written kind_ADJ; every other kind is still kind.", id="keep-note")
             yield from self._tools()
             with VerticalScroll(id="keep-rows"):
                 yield from self._first_rows()

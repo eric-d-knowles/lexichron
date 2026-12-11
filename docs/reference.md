@@ -97,7 +97,9 @@ the same prepared key have their counts summed.
 entry is a token as it should appear in the database: `boys` keeps the
 plural apart from *boy* (any capitalization, written `boys`), `Boys` keeps
 that capitalized spelling alone, and `boy` leaves *boys* to become *boy*
-and guarantees `boy` its place. The exact rule, and why the list is set on
+and guarantees `boy` its place. On a corpus with part-of-speech tags,
+`kind_ADJ` gives the adjective a token of its own, written with the tag,
+and leaves every other *kind* as `kind`. The exact rule, and why the list is set on
 the 1-grams and used by the longer n-grams without being repeated there:
 [methods.md](methods.md#tokens-kept-as-written).
 

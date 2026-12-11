@@ -52,9 +52,31 @@ A token kept by any of the three passes every exclusion rule: stopwords,
 letters only, length, the vocabulary, and for 1-grams the vocabulary size.
 So `boys` keeps the plural as its own token (*boys*, *Boys* and *BOYS* all
 become `boys`), `Boys` keeps the capitalized spelling apart from the rest,
-and `boy` leaves the transforms alone and guarantees `boy` its place. The
-part-of-speech tag plays no part: tags are stripped from what is written,
-so an entry is a plain word.
+and `boy` leaves the transforms alone and guarantees `boy` its place.
+
+Tags are stripped from what is written, so an entry is ordinarily a plain
+word and stands for it under every tag. An entry that ends in a tag, as a
+tagged corpus spells its tokens (`kind_ADJ`), is the exception: it names
+the word under that tag alone, and the token is written with the tag. The
+three steps apply to it as to any entry, with the token's own tag carried
+along, and it is tried before a plain entry at each step. So *kind_ADJ* is
+written `kind_ADJ`, *kinder_ADJ* and *Kind_ADJ* join it (when lemmatizing
+and lowercasing), and *kind_NOUN* is still `kind`. This is for a word whose
+other part of speech would swamp the one a study means: *kind* is a noun
+("kind of") in 96% of its occurrences in American English books since
+1968, and *mean* a verb in two thirds. An entry counts as tagged when it
+ends in an underscore and one of `NOUN`, `VERB`, `ADJ`, `ADV`, `PRON`,
+`DET`, `ADP`, `NUM`, `CONJ`, `PROPN`, `X` or `.`, the test the stage
+applies to the data. A corpus acquired without tags has nothing such an
+entry could match, and the run is refused.
+
+The split is as good as the corpus's tagging and no better. Google's
+tagger gives a known word the tag its form usually has (*liked* is a verb
+every time, so there is no *liked_ADJ* to keep) and is unreliable on rare
+words. Senses within one part of speech (*cold* of weather and of
+temperament) are not separated by anything here. Whatever reads the
+prepared corpus sees `kind_ADJ` as one more token: name it that way in a
+measure's word list.
 
 The list belongs to the vocabulary. It is set where the 1-grams are
 prepared, and longer n-grams held to that vocabulary read it from the

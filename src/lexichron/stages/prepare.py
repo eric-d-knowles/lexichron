@@ -154,7 +154,13 @@ def prepare_ngrams(
             (lowercased, not lemmatized: boys, Boys and BOYS all become
             boys). "Boys" keeps that capitalized spelling alone, as it is.
             "boy" changes nothing about how tokens are transformed (boys
-            still becomes boy) and guarantees boy its place. Set it where
+            still becomes boy) and guarantees boy its place. On a corpus
+            with part-of-speech tags an entry may end in one, as the corpus
+            writes it: "kind_ADJ" gives the adjective a token of its own,
+            kind_ADJ (kinder and kindest join it when lemmatizing), and
+            every other kind is still kind. The tags are NOUN, VERB, ADJ,
+            ADV, PRON, DET, ADP, NUM, CONJ, PROPN and X; the split is only
+            as good as the corpus's tagging. Set it where
             the vocabulary is made, on the 1-grams (a Davies corpus's
             tokens): longer n-grams held to that vocabulary use its list,
             so both are transformed alike. Longer n-grams prepared with a
@@ -233,7 +239,7 @@ def prepare_ngrams(
     from ngramprep.ngram_prepare import PrepareConfig, RunConfig, VocabularyRule, run_prepare
     from ngramprep.ngram_prepare import vocabulary as vocab
     from ngramprep.ngram_prepare.pipeline import LEMMAS_BY_TAG, LEMMAS_LOOKUP
-    from ngramprep.ngram_prepare.sequences import clean_entries, keep_tables, parse_sequence
+    from ngramprep.ngram_prepare.sequences import clean_entries, keep_tables, parse_sequence, tagged_entries
     from ngramprep.rangemap.engine import INPUTS_KEY
     from ngramprep.utilities.lists import with_list_file
 
@@ -327,6 +333,12 @@ def prepare_ngrams(
             if keep:
                 print(f"Kept as written: {', '.join(keep)} (the vocabulary's list)")
         vocabulary_source = str(chosen)
+
+    named = tagged_entries(keep)
+    if named and source_is_untagged(layout.raw_db):
+        raise ValueError(f"keep: {', '.join(named)} name a part of speech, and this corpus was acquired without "
+                         f"tags (ngram_type: untagged), so no token can match. Drop the tags from the entries, or "
+                         f"acquire the corpus with tags.")
 
     stop_set = None
     if drop_stopwords and words is None:

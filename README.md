@@ -260,6 +260,12 @@ excludes it, the vocabulary size included.
 - `boy` changes nothing about *boys*, which still becomes *boy*; it
   guarantees `boy` its place however rare it is. So `nurse` is enough to
   keep *nurse* and *nurses* together.
+- `kind_ADJ`, with a part-of-speech tag, gives the adjective its own token
+  (written `kind_ADJ`) apart from the far commoner noun, which stays
+  `kind`. Use that name wherever you list the word later. It needs a
+  corpus acquired with tags; see
+  [methods](docs/methods.md#tokens-kept-as-written) for the tags and the
+  limits.
 - A different word needs its own entry: `he` does not keep *him*.
 
 Set the list where the vocabulary is made, on the 1-grams. The longer

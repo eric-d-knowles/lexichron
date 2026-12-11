@@ -218,6 +218,23 @@ def test_tokens_kept_as_written_are_in_the_vocabulary_whatever_the_rules(paths, 
     assert run([], 1) == [["cat", "23"]]
 
 
+def test_an_entry_with_a_tag_has_its_own_record_and_its_place(rocks, tmp_path):
+    """kind_ADJ: the adjective's counts go under that key, the frequency
+    rule leaves it in below the cut, and the noun's stay under kind."""
+    p = derive_paths(tmp_path / "corpora", 1, "20200217", "eng")
+    db = fake_rocks.open(str(p["src_db"]), mode="rw", create_if_missing=True)
+    with db.write_batch() as wb:
+        for key, value in {b"kind_NOUN": _packed((1990, 90, 9)), b"kind_ADJ": _packed((1990, 4, 2)),
+                           b"Kind_ADJ": _packed((1990, 2, 1), (2000, 1, 1)), b"women_ADJ": _packed((1990, 5, 1)),
+                           b"__processed__/1-00000-of-00001.gz": b"1"}.items():
+            wb.put(key, value)
+    _run(p, tmp_path, config=_config(keep=("kind_ADJ",)), size=1)
+    data = _data(p["dst_db"])
+    assert set(data) == {b"kind", b"kind_ADJ"}                               # woman (5) is below the cut and not listed
+    assert _unpack(data[b"kind_ADJ"]) == [(1990, 6, 3), (2000, 1, 1)] and _unpack(data[b"kind"]) == [(1990, 90, 9)]
+    assert p["vocabulary"].read_text().splitlines() == ["kind\t90", "kind_ADJ\t7"]
+
+
 def _raw_bigrams(path):
     db = fake_rocks.open(path, mode="rw", create_if_missing=True)
     rows = {

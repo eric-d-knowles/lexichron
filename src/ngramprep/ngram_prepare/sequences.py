@@ -14,6 +14,12 @@ writes ``boys``. An entry with a capital letter stands for that spelling
 alone and is written with it: ``Boys`` takes only *Boys*. Without
 lowercasing nothing folds case, so every entry is exact.
 
+A ``keep`` entry may end in a part-of-speech tag (``kind_ADJ``), which is
+how a corpus with tags spells its tokens. It names the word under that tag
+alone and is written with the tag, so the adjective has a token of its own
+while every other *kind* is still ``kind``. The capitalization rule is
+applied to the word; the tag is always written as the corpus writes it.
+
 Case is folded as the kernel folds it (``bytes.lower``), so a list and the
 tokens it is matched against always agree.
 """
@@ -22,9 +28,26 @@ from __future__ import annotations
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 __all__ = ["ARROW", "parse_sequence", "sequence_token", "sequence_tokens", "sequence_tables", "keep_tables",
-           "clean_entries"]
+           "keep_tagged_tables", "tagged_entries", "split_tag", "clean_entries", "TAGS"]
 
 ARROW = "=>"
+
+# The part-of-speech tags a token can end in (Google Books' twelve, which a
+# Davies corpus's tagged edition is mapped to). The kernel splits a token's
+# tag off by this list, and a keep entry is tagged by the same test.
+TAGS = ("NOUN", "PROPN", "VERB", "ADJ", "ADV", "PRON", "DET", "ADP", "NUM", "CONJ", "X", ".")
+
+
+def split_tag(entry: str) -> Tuple[str, Optional[str]]:
+    """``(word, tag)`` of a token or keep entry; the tag is None when it
+    does not end in an underscore and one of ``TAGS``."""
+    word, underscore, tag = entry.rpartition("_")
+    return (word, tag) if underscore and word and tag in TAGS else (entry, None)
+
+
+def tagged_entries(entries: Optional[Iterable]) -> List[str]:
+    """The keep entries that name a part of speech."""
+    return [e for e in clean_entries(entries) if split_tag(e)[1] is not None]
 
 
 def clean_entries(entries: Optional[Iterable]) -> List[str]:
@@ -99,7 +122,9 @@ def keep_tables(entries: Optional[Iterable], lowercase: bool, made: Iterable[str
     None)`` for no entries. ``exact`` holds every entry, and the tokens
     ``made`` by combining (they are kept as made); ``folded`` the lowercase
     entries of a run that lowercases, which also take the word in any
-    capitalization."""
+    capitalization. An entry with a tag is in ``exact`` only, as the token
+    it is in the prepared database (the frequency rule needs it there); the
+    kernel matches it through ``keep_tagged_tables``."""
     exact: Set[bytes] = set()
     folded: Set[bytes] = set()
     for entry in clean_entries(entries):
@@ -112,3 +137,18 @@ def keep_tables(entries: Optional[Iterable], lowercase: bool, made: Iterable[str
             folded.add(word)
     exact.update(str(t).encode("utf-8") for t in made)
     return (exact or None), (folded or None)
+
+
+def keep_tagged_tables(entries: Optional[Iterable], lowercase: bool):
+    """``(tagged, folded)`` sets of UTF-8 bytes for the kernel, or ``(None,
+    None)`` when no entry names a part of speech. ``tagged`` holds every
+    such entry (``kind_ADJ``); ``folded`` those whose word is lowercase, in
+    a run that lowercases, which also take the word in any capitalization."""
+    tagged: Set[bytes] = set()
+    folded: Set[bytes] = set()
+    for entry in tagged_entries(entries):
+        token = entry.encode("utf-8")
+        tagged.add(token)
+        if _folds(split_tag(entry)[0].encode("utf-8"), lowercase):
+            folded.add(token)
+    return (tagged or None), (folded or None)

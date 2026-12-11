@@ -186,3 +186,60 @@ def test_kept_and_combined_tokens_never_reach_the_lemmatizer():
     proc = _proc(lemma_gen=lem, min_len=1, alpha_only=False, keep=("women",), combine=("human beings",))
     assert proc(b"Human_ADJ Beings_NOUN women_NOUN buildings_NOUN") == b"human-beings women building"
     assert lem.calls == [("buildings", "NOUN")]
+
+
+# ---- an entry that names a part of speech ------------------------------------------------
+
+class KindLemmatizer:
+    table = {"kinder": "kind", "kinds": "kind", "meant": "mean"}
+
+    def lemmatize(self, word, pos=None):
+        return self.table.get(word, word)
+
+
+def test_an_entry_with_a_tag_is_the_word_under_that_tag_alone():
+    """kind_ADJ gives the adjective its own token, written with the tag;
+    the word under any other tag, or with none, is still kind."""
+    proc = _proc(keep=("kind_ADJ",), lowercase=True, lemma_gen=KindLemmatizer(), min_len=1)
+    assert proc(b"a_DET kind_ADJ man_NOUN") == b"a kind_ADJ man"
+    assert proc(b"a_DET Kind_ADJ man_NOUN") == b"a kind_ADJ man"            # a lowercase word folds case
+    assert proc(b"a_DET kinder_ADJ man_NOUN") == b"a kind_ADJ man"          # reached by the transform
+    assert proc(b"this_DET kind_NOUN of_ADP") == b"this kind of"
+    assert proc(b"these_DET kinds_NOUN of_ADP") == b"these kind of"
+    assert proc(b"a kind man") == b"a kind man"                             # no tag, so nothing to match
+    # it is kept: no rule excludes it, a vocabulary included, while the plain word is held to the rules
+    held = _proc(keep=("kind_ADJ",), lowercase=True, lemma_gen=KindLemmatizer(), min_len=1, vocabulary=frozenset({b"man"}))
+    assert held(b"a_DET kinder_ADJ man_NOUN") == b"<UNK> kind_ADJ man"
+    assert held(b"this_DET kind_NOUN man_NOUN") == b"<UNK> <UNK> man"
+
+
+def test_a_tagged_entry_follows_the_capitalization_rule_on_its_word():
+    # a capital in the word: that spelling alone, written as it is
+    proc = _proc(keep=("Kind_ADJ",), lowercase=True, lemma_gen=KindLemmatizer(), min_len=1)
+    assert proc(b"a_DET Kind_ADJ man_NOUN") == b"a Kind_ADJ man"
+    assert proc(b"a_DET kind_ADJ man_NOUN") == b"a kind man"
+    # without lowercasing nothing folds
+    proc = _proc(keep=("kind_ADJ",), lowercase=False, lemma_gen=KindLemmatizer(), min_len=1)
+    assert proc(b"a_DET Kind_ADJ man_NOUN") == b"a Kind man"
+    assert proc(b"a_DET kinder_ADJ man_NOUN") == b"a kind_ADJ man"
+
+
+def test_a_tagged_entry_is_tried_before_a_plain_one():
+    proc = _proc(keep=("mean", "mean_ADJ", "kinds"), lowercase=True, lemma_gen=KindLemmatizer(), min_len=1)
+    assert proc(b"a_DET mean_ADJ man_NOUN") == b"a mean_ADJ man"
+    assert proc(b"they_PRON mean_VERB it_PRON") == b"they mean it"
+    assert proc(b"they_PRON meant_VERB it_PRON") == b"they mean it"
+    assert proc(b"all_DET kinds_NOUN of_ADP") == b"all kinds of"            # a plain entry still ignores the tag
+
+
+def test_which_entries_are_tagged():
+    from ngramprep.ngram_prepare.sequences import keep_tagged_tables, split_tag, tagged_entries
+    assert split_tag("kind_ADJ") == ("kind", "ADJ") and split_tag("kind") == ("kind", None)
+    assert split_tag("kind_adj") == ("kind_adj", None) and split_tag("snake_case") == ("snake_case", None)
+    assert split_tag("_ADJ") == ("_ADJ", None)                              # a tag needs a word
+    assert tagged_entries(["boy", "kind_ADJ", "Mean_VERB", "a_b"]) == ["kind_ADJ", "Mean_VERB"]
+    assert keep_tagged_tables(["boy"], True) == (None, None)
+    assert keep_tagged_tables(["kind_ADJ", "Mean_VERB"], True) == ({b"kind_ADJ", b"Mean_VERB"}, {b"kind_ADJ"})
+    assert keep_tagged_tables(["kind_ADJ"], False) == ({b"kind_ADJ"}, None)
+    # the token as it is in the prepared database, for the frequency rule
+    assert keep_tables(["kind_ADJ"], True) == ({b"kind_ADJ"}, None)
