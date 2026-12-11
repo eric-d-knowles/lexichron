@@ -82,7 +82,7 @@ This pulls the current release image (about 4 GB) into `$SCRATCH/lexichron/`
 Nothing is compiled, and both commands find Apptainer or Singularity
 themselves. If the login nodes' network is slow, run the installer on a
 compute node. To install a particular version, download `install.sh` and
-run `LEXICHRON_VERSION=0.17.2 bash install.sh`. More options, and what to do when a download breaks:
+run `LEXICHRON_VERSION=0.17.3 bash install.sh`. More options, and what to do when a download breaks:
 [docs/projects.md](docs/projects.md#the-installers-options).
 
 ## Updating
@@ -572,7 +572,7 @@ To use lexichron from your own notebooks and scripts, make a project
 environment. Choose a directory for the project and run:
 
 ```bash
-apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-0.17.2.sif /scratch/$USER/projects/my-project
+apptainer run --app new-project $SCRATCH/lexichron/images/lexichron-0.17.3.sif /scratch/$USER/projects/my-project
 ```
 
 (On a Singularity cluster, type `singularity` for `apptainer`.) This
@@ -581,7 +581,7 @@ dependencies, installs the directory's `requirements.txt` if there is one,
 and registers a Jupyter kernel. Then:
 
 - **Open a notebook** in JupyterLab, Positron or VS Code and pick *Python
-  (my-project | lexichron 0.17.2)* from the kernel menu. The `notebooks/`
+  (my-project | lexichron 0.17.3)* from the kernel menu. The `notebooks/`
   folder of the repository has examples to copy.
 - **Add packages** with `%pip install <package>` in a notebook. They go
   into the project's `.venv` and persist. The image holds what lexichron
@@ -654,7 +654,7 @@ If you use lexichron in your research, please cite it:
   title = {lexichron: Scalable tools for temporal linguistic analysis},
   year = {2026},
   url = {https://github.com/eric-d-knowles/lexichron},
-  version = {0.17.2}
+  version = {0.17.3}
 }
 ```
 
