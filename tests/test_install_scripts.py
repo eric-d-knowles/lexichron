@@ -118,6 +118,10 @@ def test_install_ui_writes_both_commands(env):
     assert (env["home"] / ".lexichron" / "host_update.sh").exists()
     assert 'if [ "${1:-}" = update ]' in (bin_dir / "lexichron").read_text()
     assert "LEXICHRON_CAN_UPDATE=1" in ui and "-eq 75" in ui and 'exec "$0" "$@"' in ui
+    # writing the commands runs nothing: a backtick in a template is a command to the shell, and
+    # "lexichron update" in one ran inside the image, which printed its error over a good install
+    assert r.stderr == "", r.stderr
+    assert '"lexichron update" is the one command' in (bin_dir / "lexichron").read_text()
 
 
 def test_lexichron_wrapper_runs_in_image_and_repulls_when_missing(env):
