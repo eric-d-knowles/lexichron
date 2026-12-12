@@ -323,7 +323,10 @@ scores the results.
 - **The years.** By default four pairs of adjacent years spread over your
   study period, or years you choose.
 - `name`: a search's name. A named search can be resumed, grown with more
-  values (only the new cells are trained), and split over a job array.
+  values (only the new cells are trained), and split over a job array:
+  *Jobs* on the Submit tab shares the models out, up to one model to a
+  job, so a cluster that lets you run hundreds of small jobs finishes a
+  search in about the time of its slowest model.
 
 **What it scores.** Three families, each with its own suggested cell:
 

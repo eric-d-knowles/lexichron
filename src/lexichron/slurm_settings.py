@@ -96,8 +96,9 @@ def guidance(stage: str, source: str = "ngrams", unit: Optional[str] = None,
                        "far the largest download, 1-grams the smallest.",
             "prepare": "Sizing: preparing the 5-grams (they are pivoted) needs about 0.9G a worker; the 1-grams are "
                       "much lighter. More workers finish sooner.",
-            "tune": "Sizing: a search trains (cells x sampled years x models per year); split it over a job "
-                    "array with Jobs so each task takes some of the years.",
+            "tune": "Sizing: a search trains (cells x sampled years x models per year); Jobs shares the "
+                    "models out over a job array, up to one model to a job. With a job per model, give each "
+                    "the CPUs of one model (8 to 16) and it starts sooner than a large job would.",
             "train": "Sizing: an ensemble trains (corpus replicates x seeds) models for every year; Jobs splits "
                      "the years over a job array.",
             "measure": "Sizing: measuring reads each model once; one small job is usually enough.",

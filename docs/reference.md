@@ -351,8 +351,9 @@ The tabs:
   `~/.lexichron/slurm.yaml`, then the corpus file's `slurm:` section; a line
   says where each value came from, and a note says how to size the job.
   *Write batch script* writes `lexichron.<stage>.sbatch`; *Submit* also
-  submits it. *Jobs* above 1 makes a job array whose tasks each take every
-  N-th year; it needs a named search or ensemble. The tab estimates the
+  submits it. *Jobs* above 1 makes a job array: train and measure give each
+  task every N-th year, and tune shares out its models, down to one model
+  a task. It needs a named search or ensemble. The tab estimates the
   job's memory and asks before submitting one that looks too small, and it
   asks before anything that would delete earlier output. A script is never
   written without an account.

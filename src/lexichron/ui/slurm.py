@@ -1,9 +1,9 @@
 """Write a Slurm batch script that runs a lexichron stage on a project file.
 
 With ``slurm.jobs`` above 1 the script is a job array: Slurm runs that many
-tasks, and the stage splits its years over them (see ``lexichron.arrays``).
-Only the stages that work year by year can be split; the others run as one
-job.
+tasks, and the stage splits its work over them: train and measure their
+years, tune its models (see ``lexichron.arrays``). The other stages run as
+one job.
 """
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def write_sbatch(
     unless the settings file or an override sets ``<stage>.workers``.
     With ``jobs`` above 1, for a stage in ``ARRAY_STAGES``, the script is a
     job array of that many tasks, each running the stage on its share of
-    the years (``array_task`` / ``array_count`` set from Slurm's task
+    the years or, for tune, of the models (``array_task`` / ``array_count`` set from Slurm's task
     variables) in resume mode: a restart would have every task delete the
     directory its siblings are filling, so the caller does the deleting
     before the array starts (the UI does, after asking) and the tasks

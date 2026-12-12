@@ -1,15 +1,19 @@
-"""Splitting a stage's years over the tasks of a Slurm job array.
+"""Splitting a stage's work over the tasks of a Slurm job array.
 
-The stages that train models (``tune``, ``train``) work year by year: a
-year's corpus is written once and every model that needs it is trained
-from it. A run too long for one job is split by year over the tasks of a
-job array: task *i* of *N* takes every N-th year, counting from the i-th
-(round-robin), so each task gets an even mix of the early, small corpora
-and the late, large ones and the tasks finish together. Each task is an
-ordinary run of the stage on its years, writing into the same output
-directory; what belongs to a year is written by the one task that has it,
-and what joins two years (a year-pair score) is written by whichever task
-finds both years' models on disk.
+``train`` and ``measure`` work year by year: a run too long for one job is
+split by year over the tasks of a job array. Task *i* of *N* takes every
+N-th year, counting from the i-th (round-robin, ``task_share``), so each
+task gets an even mix of the early, small corpora and the late, large ones
+and the tasks finish together. Each task is an ordinary run of the stage
+on its years, writing into the same output directory; what belongs to a
+year is written by the one task that has it.
+
+``tune`` trains many models on few years, so its array is split by model
+(``task_chunk``): the search's models, in year order, are cut into as many
+runs as there are tasks, of about equal cost. A run of neighbours needs
+few years' corpora, and with as many tasks as models each task trains one.
+What joins several models (a cell's scores for a year, a year-pair score)
+is written by whichever task finds them all on disk.
 
 A task learns its index and the count from the stage's ``array_task`` and
 ``array_count`` settings, which the batch script sets from Slurm's
@@ -21,9 +25,9 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, TypeVar
+from typing import Callable, List, Optional, Sequence, TypeVar
 
-__all__ = ["ArrayTask", "array_task", "task_share"]
+__all__ = ["ArrayTask", "array_task", "task_share", "task_chunk"]
 
 T = TypeVar("T")
 
@@ -76,3 +80,34 @@ def task_share(items: Sequence[T], task: Optional[ArrayTask]) -> List[T]:
         return list(items)
     return list(items)[task.index::task.count]
 
+
+
+def task_chunk(items: Sequence[T], task: Optional[ArrayTask],
+               cost: Optional[Callable[[T], float]] = None) -> List[T]:
+    """The items this task works on when the list is cut into ``count``
+    runs of neighbours of about equal ``cost`` (each item 1 without it), or
+    all of them when there is no array. Every task gets an item while
+    there are as many items as tasks; with fewer, the first tasks get one
+    each and the rest nothing. The cut depends on the list and the count
+    alone, so every task of an array agrees on it."""
+    items = list(items)
+    if task is None:
+        return items
+    costs = [max(float(cost(x)), 0.0) if cost else 1.0 for x in items]
+    start, remaining = 0, sum(costs)
+    for k in range(task.count):
+        tasks_left = task.count - k
+        if tasks_left == 1:
+            end = len(items)
+        else:
+            # at least one item, and one left for each later task where there are enough
+            last = max(start + 1, len(items) - (tasks_left - 1))
+            target, taken, end = remaining / tasks_left, 0.0, start
+            while end < min(last, len(items)) and (end == start or taken + costs[end] / 2 <= target):
+                taken += costs[end]
+                end += 1
+        if k == task.index:
+            return items[start:end]
+        remaining -= sum(costs[start:end])
+        start = end
+    return []

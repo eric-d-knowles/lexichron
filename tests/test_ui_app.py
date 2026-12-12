@@ -790,7 +790,7 @@ def test_restart_submitted_as_a_job_array_deletes_before_the_tasks_start(tmp_pat
             await pilot.pause()
             await app.workers.wait_for_complete()
             summary = str(app.query_one("#grid-summary", Static).content)
-            assert "Split over 4 jobs" in summary and "every 4th year" in summary and "2 years and 16 models" in summary
+            assert "Split over 4 jobs" in summary and "about 16 to a job" in summary
             app._write_sbatch_pressed()
             await app.workers.wait_for_complete()
             await pilot.pause()

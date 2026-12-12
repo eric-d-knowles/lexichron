@@ -237,12 +237,19 @@ settings before any final model is trained.
 - **Splitting a search over jobs.** With *Jobs* above 1 on the Submit tab
   (or `--set tune.array_task=<i> --set tune.array_count=<N>` on a job you
   write yourself; a hand-written `#SBATCH --array` script may leave them
-  to Slurm's variables), each task trains and scores every N-th sampled
-  year, counting from its own, so every task gets an even mix of early
-  and late years and they finish together. A year pair is scored by
-  whichever task finds both years' models on disk, so the pairs are
-  complete when the last task is; a task that finishes first reports its
-  best cell as "so far". A task cannot restart a search (`mode: restart`
+  to Slurm's variables), the search's models are shared out over the
+  tasks. A search has few years and many models, so the split is by model
+  and not by year: the list of models, in year order, is cut into one run
+  per task of about equal cost, and with as many tasks as models each task
+  trains one. A search of 6 cells on 8 years is 192 models, and can use
+  192 small jobs where a split by year could use 8 large ones. Each task
+  writes the corpus files its own models read, so a year's corpus is
+  written once per task that needs it; the two halves are cut by a rule
+  seeded by the year, so tasks that write them apart cut them alike. A
+  cell's scores for a year are written by the task whose model completes
+  the cell, and a year pair by whichever task finds both years' models on
+  disk, so the scores are complete when the last task is; a task that
+  finishes first reports its best cell as "so far". A task cannot restart a search (`mode: restart`
   is refused under an array): delete the search first, as the UI does.
 
 ## Final models (`train`)

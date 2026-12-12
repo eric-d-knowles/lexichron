@@ -2269,7 +2269,7 @@ class LexichronApp(App):
                     f"{at_once} at a time x {threads} threads on {cpus} CPUs")
             if cpus % threads:
                 text += f"  (CPUs are not a multiple of the threads per model; {cpus - at_once * threads} idle)"
-            text += self._array_note(sorted(set(int(y) for y in years)), len(grid) * per)
+            text += self._tune_array_note(models, cpus, threads)
         except (ValueError, TypeError) as exc:
             text = f"Grid: {exc}"
         widget.update(text)
@@ -2486,6 +2486,21 @@ class LexichronApp(App):
         if m.get("provenance"):
             note = (note + "\n" if note else "") + "\n".join(format_provenance(m["provenance"])[:1])
         self.query_one("#measure-note", Static).update(note)
+
+    def _tune_array_note(self, models: int, cpus: int, threads: int) -> str:
+        """How the Submit tab's Jobs setting would split a search: by model."""
+        jobs = array_size(self.stage, self._slurm_resolved())
+        if jobs <= 1:
+            return ""
+        each = -(-models // jobs)
+        note = f"\nSplit over {jobs} jobs (Submit: Jobs): " + (
+            "one model to a job" if jobs >= models else f"the models are shared out by cost, about {each} to a job")
+        if jobs > models:
+            note += f"; only {models} of the {jobs} would have a model to train"
+        if each * threads < cpus:
+            note += (f". A job's models share all its {cpus} CPUs; {each * threads} "
+                     f"({each} x {threads} threads) would do")
+        return note
 
     def _array_note(self, years: List[int], models_per_year: int) -> str:
         """How the Submit tab's Jobs setting would split the years."""

@@ -13,10 +13,13 @@ range, so adjacent-year agreement is measured alongside the agreement
 between the first and last sampled years (the signal to compare it with).
 
 A search too long for one job is split over the tasks of a Slurm job array
-(``array_task`` / ``array_count``, which the batch script sets): each task
-trains and scores its share of the sampled years into the same search
-directory, and a year pair is scored by whichever task finds both years'
-models on disk.
+(``array_task`` / ``array_count``, which the batch script sets). The array
+is split by model, not by year: a search has few years and many models, so
+the list of models is cut into one run per task (one model each, with as
+many tasks as models). Each task writes the corpus files its own models
+read, trains them into the same search directory, and scores whatever its
+model completes: a cell's row for a year when the cell's last model for
+that year lands, a year pair when both years' models are on disk.
 """
 from __future__ import annotations
 
@@ -34,7 +37,7 @@ from typing import Any, Callable, Dict, Hashable, List, Optional, Sequence, Tupl
 
 import numpy as np
 
-from lexichron.arrays import ArrayTask, task_share
+from lexichron.arrays import ArrayTask, task_chunk
 from lexichron.arrays import array_task as _array_task
 from lexichron.resources import available_cpus
 from lexichron.training import axis, benchmarks, stability
@@ -145,9 +148,11 @@ def tune_models(
             directory; a job's $TMPDIR is faster, and may be written as "$TMPDIR")
         keep_models: Keep the trained models (.npz) after scoring
         array_task: This run's task in a job array (0-based), with
-            array_count: it trains and scores every array_count-th sampled
-            year from this one. Set by the batch script from Slurm's
-            $SLURM_ARRAY_TASK_ID; blank outside an array
+            array_count: the search's models are cut into array_count runs
+            and this task trains one of them (a single model, when there
+            are as many tasks as models), scoring what its models complete.
+            Set by the batch script from Slurm's $SLURM_ARRAY_TASK_ID;
+            blank outside an array
         array_count: How many tasks the job array has
         progress_path: Progress document for the UI
         source: The kind of corpus: ``ngrams`` (Google Books) or ``davies``.
@@ -185,7 +190,10 @@ def tune_models(
                              f"{'is not one' if len(stray) == 1 else 'are not'}: sample those bins' first years "
                              f"({', '.join(str(y - y % step) for y in stray)}) or leave the years to the search")
     task = _array_task(array_task, array_count)
-    mine = task_share(sampled, task)
+    # an array is split by model: this task's run of the whole search's list
+    tasks = task_chunk(plan_models(cells, sampled, seeds, split_half), task, cost=lambda t: relative_cost(t.cell))
+    mine = sorted({t.year for t in tasks})
+    my_cells = list(dict.fromkeys((t.cell, t.year) for t in tasks))      # the cell-years this task has a model of
     if mode not in ("resume", "restart"):
         raise ValueError("mode must be 'resume' or 'restart'")
     if mode == "restart" and task is not None:
@@ -204,6 +212,9 @@ def tune_models(
     models_dir = out_dir / "models"
     models_dir.mkdir(parents=True, exist_ok=True)
     spool = Path(os.path.expandvars(os.path.expanduser(temp_dir))) if temp_dir else out_dir / "corpus"   # $TMPDIR works
+    if task is not None:
+        # several tasks write the same year's corpus: each in a directory of its own
+        spool = spool / task.suffix
     spool.mkdir(parents=True, exist_ok=True)
     store = ScoreStore(out_dir)
     if store.import_tables():
@@ -257,11 +268,20 @@ def tune_models(
     progress = ProgressReporter(progress_path, stage="tune", db_path=out_dir, log_path=log_file,
                                 unit_label="models", inputs=inputs)
     if task is not None:
-        progress.doc["array"] = {"task": task.index, "count": task.count, "years": mine}
-    tasks = plan_models(cells, mine, seeds, split_half)
+        progress.doc["array"] = {"task": task.index, "count": task.count, "years": mine, "models": len(tasks)}
+    # results of earlier runs of this search (any task's), so a resume
+    # rescores only what it retrains
+    rows = store.load_rows(sampled)                               # (cell stem, year) -> row
+    pairs = store.load_pairs(sampled)                             # (cell stem, year a, year b) -> row
     existing = {t.stem for t in tasks if (models_dir / f"{t.stem}.npz").exists()}
+    # A model other than seed 0 serves its cell's row for the year and nothing
+    # else, and is deleted once the row is written (keep_models off). A task
+    # that comes back after that has nothing to train.
+    existing |= {t.stem for t in tasks if t.kind != "s0" and (t.cell.stem, t.year) in rows
+                 and not _lacks_axis(rows[(t.cell.stem, t.year)], yard)}
     progress.set_totals(len(tasks), files_skipped=len(existing))
-    share = f" ({task.label}: years {mine})" if task else ""
+    share = (f" ({task.label}: {len(tasks)} of the models, year{'s' if len(mine) != 1 else ''} "
+             f"{', '.join(map(str, mine))})" if task else "")
     bins = f" ({step}-year bins, each under its first year)" if step > 1 else ""
     print(f"Hyperparameter search '{name}': {grid.describe()}; years {sampled}{bins}{share}; "
           f"{seeds} seed(s){' + split halves' if split_half else ''} -> {len(tasks)} models "
@@ -276,20 +296,23 @@ def tune_models(
                        "axis_lexicon": yard.lexicon_path if yard else None,
                        "axis_poles": yard.poles_path if yard else None}
     write_json(out_dir / "search.json", settings_record)
-    if task is not None and not mine:
-        progress.finish("done", f"{task.label}: no sampled year falls to this task")
-        print(f"{task.label}: no sampled year falls to this task (there are {len(sampled)}); nothing to do")
+    if task is not None and not tasks:
+        n_models = len(plan_models(cells, sampled, seeds, split_half))
+        progress.finish("done", f"{task.label}: no model falls to this task")
+        print(f"{task.label}: no model falls to this task (the search has {n_models}); nothing to do")
         return str(out_dir)
 
     t_start = time.perf_counter()
     corpus_stats: Dict[Tuple[int, str], CorpusStats] = {}
-    # results of earlier runs of this search (any task's), so a resume
-    # rescores only what it retrains
-    rows = store.load_rows(sampled)                               # (cell stem, year) -> row
-    pairs = store.load_pairs(sampled)                             # (cell stem, year a, year b) -> row
     kinds = [f"s{s}" for s in range(seeds)] + (["ha", "hb"] if split_half else [])
     trained: set = set()                                          # stems trained in this run
     variants = corpus_variants(cells)
+    # the corpus files this run's models read: per year, each weighting and whether its halves are wanted
+    wanted: Dict[int, Dict[str, bool]] = {}
+    for t in tasks:
+        if t.stem not in existing:
+            by_wb = wanted.setdefault(t.year, {})
+            by_wb[t.cell.weight_by] = by_wb.get(t.cell.weight_by, False) or t.corpus_part != "full"
     # One process writes corpus files; the next year's are written while this
     # year's models train, so the (single-threaded) writing overlaps training.
     # (with a stand-in trainer, as in the tests, the files are written inline:
@@ -309,9 +332,10 @@ def tune_models(
     def submit_corpus(year: int) -> None:
         files = corpus_paths(year)
         futs = []
-        for wb in variants:
+        for wb, with_halves in wanted.get(year, {}).items():
             full = files[(wb, "full")]
-            halves = (files[(wb, "a")], files[(wb, "b")]) if split_half else None
+            # the split is seeded by the year, so two tasks that each write the halves cut them alike
+            halves = (files[(wb, "a")], files[(wb, "b")]) if with_halves else None
             if full.exists() and (not halves or all(h.exists() for h in halves)):
                 continue
             args = (str(db_path), year, str(full))
@@ -352,31 +376,57 @@ def tune_models(
                      pairs_table=bool(written_pairs) or not (out_dir / PAIRS_FILE).exists())
         return summary
 
+    def complete(cell: Cell, year: int) -> bool:
+        """Whether every model of the cell for the year is on disk: this
+        run's, an earlier run's, or a sibling task's."""
+        return all((models_dir / f"{_stem(cell, year, kind)}.npz").exists() for kind in kinds)
+
     def score_cell(cell: Cell, year: int) -> None:
         """Score a cell as soon as its models for the year are all on disk:
         the row (loading just this cell's models, then dropping them) and
         the year pairs that end at this year. Skipped when an earlier run
-        scored it and nothing of it was retrained."""
+        scored it and nothing of it was retrained. Once the row is written
+        the models that served only it go (keep_models off): every one but
+        seed 0, which the year pairs still read."""
         key = (cell.stem, year)
         stems = {kind: _stem(cell, year, kind) for kind in kinds}
         if key not in rows or any(s in trained for s in stems.values()) or _lacks_axis(rows[key], yard):
             progress.file_ingesting(stems["s0"])
-            models = {kind: load_vectors(str(models_dir / f"{s}.npz")) for kind, s in stems.items()}
-            rows[key] = _score_year(cell, year, models, seeds, split_half, neighbours, probes_per_decile,
-                                    vocab_words, sim_sets, ana_set, yard)
-            del models
-            written.append(str(store.put_row(rows[key])))
-            logger.info("scored %s y%s: %s", cell.stem, year,
-                        {k: round(v, 4) if isinstance(v, float) else v for k, v in rows[key].items()
-                         if k in ("vocab_size", "coverage", "seed_overlap", "split_half_overlap")})
-        for s in stems.values():
-            if s in trained:
-                progress.file_done(s, entries=rows[key].get("vocab_size", 0), chunks=0, uncompressed_bytes=0,
-                                   counters={"models": 1})
+            try:
+                models = {kind: load_vectors(str(models_dir / f"{s}.npz")) for kind, s in stems.items()}
+            except FileNotFoundError:
+                # the cell's last two models landed together in two tasks: the other
+                # scored it first and removed what only the row needed
+                theirs = store.load_rows(sampled).get(key) if task is not None else None
+                if theirs is None:
+                    raise
+                rows[key] = theirs
+            else:
+                rows[key] = _score_year(cell, year, models, seeds, split_half, neighbours, probes_per_decile,
+                                        vocab_words, sim_sets, ana_set, yard)
+                del models
+                written.append(str(store.put_row(rows[key])))
+                logger.info("scored %s y%s: %s", cell.stem, year,
+                            {k: round(v, 4) if isinstance(v, float) else v for k, v in rows[key].items()
+                             if k in ("vocab_size", "coverage", "seed_overlap", "split_half_overlap")})
+        mark_done(stems.values(), rows[key].get("vocab_size", 0))
+        if not keep_models:
+            for kind, stem in stems.items():
+                if kind != "s0":
+                    (models_dir / f"{stem}.npz").unlink(missing_ok=True)
         scored_cells.add(key)
         score_pairs(cell)
         # the tables follow every addition, so a reader of the tables never lags the rows
         export()
+
+    marked: set = set()
+
+    def mark_done(stems, entries: int = 0) -> None:
+        """This run's models among ``stems`` are finished, for the progress view."""
+        for stem in stems:
+            if stem in trained and stem not in marked:
+                marked.add(stem)
+                progress.file_done(stem, entries=entries, chunks=0, uncompressed_bytes=0, counters={"models": 1})
 
     def score_pairs(cell: Cell) -> None:
         """The cell's year pairs whose two seed-0 models are both final: on
@@ -408,14 +458,9 @@ def tune_models(
         for t in todo:
             progress.file_started(t.stem)
         # cells complete from an earlier run are scored first (only if unscored)
-        ready: Dict[Tuple[str, int], set] = {(cell.stem, y): set() for cell in cells for y in mine}
-        for t in tasks:
-            if t.stem in existing:
-                ready[(t.cell.stem, t.year)].add(t.kind)
-        for year in mine:
-            for cell in cells:
-                if len(ready[(cell.stem, year)]) == len(kinds):
-                    score_cell(cell, year)
+        for cell, year in my_cells:
+            if complete(cell, year):
+                score_cell(cell, year)
         # cells of earlier grids of this search (rows, and seed-0 models on disk,
         # but not in this grid) get any year pairs they lack, e.g. the period
         # pairs a version before them did not score
@@ -426,14 +471,10 @@ def tune_models(
                 pass
 
         def finish_year(year: int) -> None:
-            """A year's models are all in: the summary, then what the pairs do
-            not need goes (every model but seed 0, and the corpus)."""
+            """This run's models of a year are all in: the summary, then the
+            year's corpus goes."""
             nonlocal summary
             summary = export()
-            if not keep_models:
-                for t in tasks:
-                    if t.year == year and t.kind != "s0":
-                        (models_dir / f"{t.stem}.npz").unlink(missing_ok=True)
             if not temp_dir:
                 for f in corpus_paths(year).values():
                     f.unlink(missing_ok=True)
@@ -444,8 +485,7 @@ def tune_models(
 
         def on_trained(t: ModelTask, secs: float, n: int) -> None:
             trained.add(t.stem)
-            ready[(t.cell.stem, t.year)].add(t.kind)
-            if len(ready[(t.cell.stem, t.year)]) == len(kinds):
+            if complete(t.cell, t.year):                 # the cell's last model, here or in a sibling task
                 score_cell(t.cell, t.year)               # while the other models still train
             else:
                 score_pairs(t.cell)                      # a seed-0 model a scored later year was waiting for
@@ -463,10 +503,21 @@ def tune_models(
         # for the other year of a pair was already on disk: the pair is this
         # task's to score if the sibling has not (it is written either way)
         if task is not None:
+            # a cell whose models all landed while its last two tasks each looked
+            # for the other's: scored now, unless a sibling has since
+            scored = store.load_rows(sampled)
+            for cell, year in my_cells:
+                if (cell.stem, year) in scored and (cell.stem, year) not in scored_cells:
+                    rows[(cell.stem, year)] = scored[(cell.stem, year)]
+                elif (cell.stem, year) not in scored and complete(cell, year):
+                    score_cell(cell, year)
             for cell in cells:
                 score_pairs(cell)
             if written_pairs:
                 export()
+            mark_done([t.stem for t in tasks])           # models whose cell another task scores
+            if not temp_dir:
+                shutil.rmtree(spool, ignore_errors=True)
         if not keep_models:
             if task is None:
                 shutil.rmtree(models_dir, ignore_errors=True)

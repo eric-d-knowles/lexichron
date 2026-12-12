@@ -545,7 +545,9 @@ SLURM_FIELDS = Section("slurm", [
           "acquire and prepare, two days for tune, one day for train; for a Davies corpus an hour or less for acquire "
           "and prepare (COHA took minutes) and 12 hours for tune and train.", label="Time limit"),
     Field("job_name", "text", "lexichron", False, help="Job name shown in squeue", label="Job name"),
-    Field("jobs", "int", 1, False, help=("Split the run over this many jobs (a Slurm job array), each taking "
-          "every N-th year and writing into the same output. Each job gets the CPUs, memory and time "
-          "above. Shown for the tune and train stages; the others run as one job."), label="Jobs"),
+    Field("jobs", "int", 1, False, help=("Split the run over this many jobs (a Slurm job array), all writing into the "
+          "same output. Train and measure give each job every N-th year. Tune shares out its models, so a "
+          "search can use as many jobs as it has models (one model to a job, which then needs only the CPUs "
+          "of one model). Each job gets the CPUs, memory and time above. Shown for tune, train and measure; "
+          "the others run as one job."), label="Jobs"),
 ])

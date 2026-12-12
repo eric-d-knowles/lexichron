@@ -1,5 +1,6 @@
 """lexichron tune: a grid on sampled years, scored, with a stand-in trainer."""
 import json
+import random
 import struct
 import sys
 from pathlib import Path
@@ -509,10 +510,11 @@ def test_suggestions_per_family():
     assert "axis" not in picks and picks["neighbourhoods"]["cell"].startswith("vs200_")
 
 
-def test_a_job_array_shares_the_years_and_the_pairs_between_tasks(rocks, tmp_path):
-    """Two tasks of an array each train and score their years into one
-    search; a year pair is scored by whichever task has both models, the
-    score files are the truth, and the tables are rebuilt from them."""
+def test_a_job_array_shares_the_models_and_the_scores_between_tasks(rocks, tmp_path):
+    """The tasks of an array each train a run of the search's models into
+    one search; a cell's row and a year pair are scored by whichever task
+    finds their models on disk, the score files are the truth, and the
+    tables are rebuilt from them."""
     stub = tmp_path / "corpora"
     _corpus(stub, [1990, 1991, 2010, 2011])
     out = stub / "20200217" / "eng" / "5gram_files" / "tuning" / "arr"
@@ -526,18 +528,18 @@ def test_a_job_array_shares_the_years_and_the_pairs_between_tasks(rocks, tmp_pat
     with pytest.raises(ValueError, match="need a name for the search"):
         tune.tune_models(5, "20200217", "eng", str(stub), array_task=0, array_count=2, **dict(common, name=None))
     assert not (stub / "20200217" / "eng" / "5gram_files" / "tuning").exists()
-    # task 0 of 2: years 1990 and 2010 (round-robin)
+    # task 0 of 2: the first half of the 16 models, which is the first two years'
     tune.tune_models(5, "20200217", "eng", str(stub), array_task=0, array_count=2,
                      progress_path=str(tmp_path / "t0.json"), **common)
     doc0 = read_progress(tmp_path / "t0.json")
-    assert doc0["array"] == {"task": 0, "count": 2, "years": [1990, 2010]} and doc0["files_total"] == 8
+    assert doc0["array"] == {"task": 0, "count": 2, "years": [1990, 1991], "models": 8} and doc0["files_total"] == 8
     rows = tune._read_results(out / "results.tsv", [1990, 1991, 2010, 2011])
-    assert {y for _, y in rows} == {1990, 2010}
+    assert {y for _, y in rows} == {1990, 1991}
     pairs = tune._read_pairs(out / "pairs.tsv", [1990, 1991, 2010, 2011])
-    assert {(a, b) for _, a, b in pairs} == {(1990, 2010)}              # the period pair: both its models are in
+    assert {(a, b) for _, a, b in pairs} == {(1990, 1991)}              # the one pair whose models are both in
     assert "so far" in doc0["message"] and "2 of 4 years" in doc0["message"]
     assert (out / "scores").is_dir() and len(list((out / "scores").glob("*.json"))) == 2
-    # task 1 of 2: 1991 and 2011; the adjacent pairs and the distant pair are now its to score
+    # task 1 of 2: 2010 and 2011; the pairs that reach across are now its to score
     tune.tune_models(5, "20200217", "eng", str(stub), array_task=1, array_count=2,
                      progress_path=str(tmp_path / "t1.json"), **common)
     doc1 = read_progress(tmp_path / "t1.json")
@@ -549,14 +551,115 @@ def test_a_job_array_shares_the_years_and_the_pairs_between_tasks(rocks, tmp_pat
     assert len((out / "results.tsv").read_text().splitlines()) == 5          # the export has every task's rows
     summary = json.loads((out / "summary.json").read_text())
     assert summary["cells"][0]["years"] == 4
-    # a task past the sampled years has nothing to do, and says so
-    tune.tune_models(5, "20200217", "eng", str(stub), array_task=5, array_count=6,
-                     progress_path=str(tmp_path / "t5.json"), **common)
-    doc5 = read_progress(tmp_path / "t5.json")
-    assert doc5["state"] == "done" and "no sampled year" in doc5["message"] and doc5["files_total"] == 0
+    # a task past the models has nothing to do, and says so
+    tune.tune_models(5, "20200217", "eng", str(stub), array_task=16, array_count=17,
+                     progress_path=str(tmp_path / "t16.json"), **common)
+    doc16 = read_progress(tmp_path / "t16.json")
+    assert doc16["state"] == "done" and "no model" in doc16["message"] and doc16["files_total"] == 0
     # a plain resume over the whole range finds everything done
+    assert len(list((out / "models").glob("*.npz"))) == 16
     tune.tune_models(5, "20200217", "eng", str(stub), progress_path=str(tmp_path / "all.json"), **common)
     assert read_progress(tmp_path / "all.json")["files_skipped"] == 16
+
+
+def test_an_array_with_a_task_per_model_trains_one_model_in_each(rocks, tmp_path):
+    """As many tasks as models: each trains one, in any order, with corpus
+    files of its own; the task that lands a cell's last model for a year
+    scores it, and with keep_models off removes the models only that row
+    needed. The scores are those of the search run as one job."""
+    stub = tmp_path / "corpora"
+    _corpus(stub, [1990, 1991, 2010, 2011])
+    tuning = stub / "20200217" / "eng" / "5gram_files" / "tuning"
+    d = _datasets(tmp_path)
+    common = dict(years=(1990, 2011), year_pairs=2, vector_size=[8, 12], window=[2], min_count=[2], epochs=[1],
+                  seeds=2, workers=1, probes_per_decile=3, train_fn=fake_train, keep_models=False,
+                  similarity_dataset=str(d / "simlex999.txt"), axis_lexicon="none")
+    years = [1990, 1991, 2010, 2011]
+    n = 2 * 4 * 4                                                      # cells x years x (2 seeds + 2 halves)
+    order = list(range(n))
+    random.Random(3).shuffle(order)
+    for i in order:
+        tune.tune_models(5, "20200217", "eng", str(stub), name="each", array_task=i, array_count=n,
+                         progress_path=str(tmp_path / f"e{i}.json"), **common)
+        doc = read_progress(tmp_path / f"e{i}.json")
+        assert doc["files_total"] == 1 and doc["files_done"] == 1 and doc["array"]["models"] == 1, i
+    out = tuning / "each"
+    assert not (out / "corpus").exists() or not any((out / "corpus").iterdir())     # each task removed its own
+    assert len(list((out / "models").glob("*.npz"))) == 8                            # seed 0 of each cell and year
+    tune.tune_models(5, "20200217", "eng", str(stub), name="one", mode="restart", **common)
+    whole = tuning / "one"
+    for table, reader in (("results.tsv", tune._read_results), ("pairs.tsv", tune._read_pairs)):
+        a, b = reader(out / table, years), reader(whole / table, years)
+        assert a.keys() == b.keys() and len(a) == (8 if table == "results.tsv" else 8)
+        for key in a:
+            for column, value in a[key].items():
+                other = b[key][column]
+                assert value == other or (value != value and other != other) or \
+                    (isinstance(value, float) and abs(value - other) < 1e-9), (table, key, column)
+    # a task that comes back after its cell was scored has nothing to train, though its model is gone
+    assert sorted({f.name.rsplit("_", 1)[1] for f in (out / "models").glob("*.npz")}) == ["s0.npz"]
+    for i in range(4):                                                   # the first cell and year: s0, s1, ha, hb
+        tune.tune_models(5, "20200217", "eng", str(stub), name="each", array_task=i, array_count=n,
+                         progress_path=str(tmp_path / "again.json"), **common)
+        assert read_progress(tmp_path / "again.json")["files_skipped"] == 1, i
+    assert len(list((out / "models").glob("*.npz"))) == 8
+
+
+def test_two_tasks_that_complete_a_cell_together_leave_one_row(rocks, tmp_path, monkeypatch):
+    """The cell's last two models land at once in two tasks, and both find
+    the cell complete. The one that loses the race finds the other's row
+    and the models gone (keep_models off): it takes the row and goes on."""
+    import shutil
+    from lexichron.training.scores import ScoreStore
+    stub = tmp_path / "corpora"
+    _corpus(stub, [1990, 1991])
+    tuning = stub / "20200217" / "eng" / "5gram_files" / "tuning"
+    d = _datasets(tmp_path)
+    common = dict(sample_years=[1990, 1991], vector_size=[8], window=[2], min_count=[2], epochs=[1], seeds=2,
+                  workers=1, probes_per_decile=3, train_fn=fake_train, keep_models=False,
+                  similarity_dataset=str(d / "simlex999.txt"), axis_lexicon="none")
+    tune.tune_models(5, "20200217", "eng", str(stub), name="ref", **{**common, "keep_models": True})
+    for i in range(3):                                                   # 1990's s0, s1 and ha
+        tune.tune_models(5, "20200217", "eng", str(stub), name="race", array_task=i, array_count=8, **common)
+    out, row_name = tuning / "race", ScoreStore.row_name("vs8_w2_mc2_e1_sg1_wbfreq", 1990)
+    assert not (out / "scores" / row_name).exists()
+    real, calls = tune.load_vectors, []
+
+    def load(path):
+        if not calls:                                                    # the sibling gets there first
+            (out / "scores").mkdir(exist_ok=True)
+            shutil.copy(tuning / "ref" / "scores" / row_name, out / "scores" / row_name)
+            for kind in ("s1", "ha", "hb"):
+                (out / "models" / f"y1990_vs8_w2_mc2_e1_sg1_wbfreq_{kind}.npz").unlink()
+        calls.append(path)
+        return real(path)
+
+    monkeypatch.setattr(tune, "load_vectors", load)
+    tune.tune_models(5, "20200217", "eng", str(stub), name="race", array_task=3, array_count=8,
+                     progress_path=str(tmp_path / "r3.json"), **common)   # hb: the cell is complete
+    doc = read_progress(tmp_path / "r3.json")
+    assert doc["state"] == "done" and doc["files_done"] == 1 and len(calls) == 2      # s0 loaded, s1 gone
+    assert json.loads((out / "scores" / row_name).read_text()) == json.loads(
+        (tuning / "ref" / "scores" / row_name).read_text())
+    assert {y for _, y in tune._read_results(out / "results.tsv", [1990, 1991])} == {1990}
+
+
+def test_an_array_is_cut_into_runs_of_about_equal_cost():
+    from lexichron.arrays import ArrayTask, task_chunk
+    items = list(range(10))
+    assert task_chunk(items, None) == items
+    cut = lambda n, cost=None: [task_chunk(items, ArrayTask(i, n), cost) for i in range(n)]
+    assert cut(2) == [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]]
+    assert cut(3) == [[0, 1, 2], [3, 4, 5, 6], [7, 8, 9]]
+    assert cut(10) == [[i] for i in items]                               # a task per item
+    assert cut(12) == [[i] for i in items] + [[], []]                    # more tasks than items
+    # by cost: the dear items get tasks to themselves, and nothing is lost or repeated
+    cost = lambda i: 9 if i < 2 else 1
+    assert cut(4, cost) == [[0], [1], [2, 3, 4, 5], [6, 7, 8, 9]]
+    for n in range(1, 14):
+        for c in (None, cost, lambda i: i % 3):
+            assert [x for part in cut(n, c) for x in part] == items, (n, c)
+            assert all(part for part in cut(n, c)[:min(n, 10)]), (n, c)
 
 
 def test_a_search_from_before_the_score_files_is_imported(rocks, tmp_path):

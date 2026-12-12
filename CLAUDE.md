@@ -258,9 +258,14 @@ in the image; tests create their own.
   cell-year (`scores/`) and per year pair (`pairs/`); `results.tsv`,
   `pairs.tsv`, `summary.*` are exports. Readers derive from the files.
 - **Job arrays.** `slurm.jobs > 1` splits `tune`, `train` or `measure` over the tasks of
-  a Slurm job array; a task takes every N-th year (round-robin), runs in
-  resume mode, and writes only its years. A year pair is scored by whichever
-  task finds both models on disk. `mode: restart` is refused under an array:
+  a Slurm job array, each task in resume mode. `train` and `measure` split
+  by year: a task takes every N-th year (round-robin, `arrays.task_share`)
+  and writes only its years. `tune` splits by model (`arrays.task_chunk`:
+  the plan cut into runs of about equal cost, one model a task at the
+  limit), because a search has few years and many models; each task writes
+  its own corpus files under its own spool directory, and what joins
+  models is scored by whichever task finds them all on disk (a cell's row
+  for a year, a year pair). `mode: restart` is refused under an array:
   the UI deletes first, then submits.
 - **The cross-year scheduler** (`training/scheduler.py`) trains one queue of
   models in year order with corpora written ahead, keyed by a task's
