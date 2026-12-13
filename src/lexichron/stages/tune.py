@@ -428,6 +428,22 @@ def tune_models(
                 marked.add(stem)
                 progress.file_done(stem, entries=entries, chunks=0, uncompressed_bytes=0, counters={"models": 1})
 
+    def pair_on_disk(pk: Tuple[str, int, int], sa: str, sb: str) -> Optional[Dict[str, Any]]:
+        """The pair's score if one is on disk and newer than both of its
+        models, so made from them. Every task of an array looks at every
+        pair its models could complete, and without this each scored the
+        pairs its siblings already had: a search of 333 pairs scored them
+        28,771 times over 254 tasks."""
+        path = store.pairs_dir / store.pair_name(*pk)
+        try:
+            made = path.stat().st_mtime_ns
+            if any((models_dir / f"{stem}.npz").stat().st_mtime_ns > made for stem in (sa, sb)):
+                return None
+            row = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+        return None if _lacks_axis(row, yard) else row
+
     def score_pairs(cell: Cell) -> None:
         """The cell's year pairs whose two seed-0 models are both final: on
         disk from an earlier run or a sibling task, or trained in this one.
@@ -443,6 +459,11 @@ def tune_models(
                 continue                                 # on disk: this grid's, or an earlier grid's
             if pk in pairs and sa not in trained and sb not in trained and not _lacks_axis(pairs[pk], yard):
                 continue                                 # scored by an earlier run, nothing retrained
+            theirs = pair_on_disk(pk, sa, sb)
+            if theirs is not None:                       # a sibling task scored it from these two models
+                pairs[pk] = theirs
+                paired_now.add(pk)
+                continue
             row = _score_pair(cell, a, b, kind, models_dir, neighbours, probes_per_decile, yard)
             if row is not None:
                 pairs[pk] = row

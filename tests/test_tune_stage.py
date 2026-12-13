@@ -562,7 +562,7 @@ def test_a_job_array_shares_the_models_and_the_scores_between_tasks(rocks, tmp_p
     assert read_progress(tmp_path / "all.json")["files_skipped"] == 16
 
 
-def test_an_array_with_a_task_per_model_trains_one_model_in_each(rocks, tmp_path):
+def test_an_array_with_a_task_per_model_trains_one_model_in_each(rocks, tmp_path, monkeypatch):
     """As many tasks as models: each trains one, in any order, with corpus
     files of its own; the task that lands a cell's last model for a year
     scores it, and with keep_models off removes the models only that row
@@ -578,12 +578,18 @@ def test_an_array_with_a_task_per_model_trains_one_model_in_each(rocks, tmp_path
     n = 2 * 4 * 4                                                      # cells x years x (2 seeds + 2 halves)
     order = list(range(n))
     random.Random(3).shuffle(order)
+    scored_pairs = []
+    real_pair = tune._score_pair
+    monkeypatch.setattr(tune, "_score_pair", lambda cell, a, b, *args, **kw: (
+        scored_pairs.append((cell.stem, a, b)), real_pair(cell, a, b, *args, **kw))[1])
     for i in order:
         tune.tune_models(5, "20200217", "eng", str(stub), name="each", array_task=i, array_count=n,
                          progress_path=str(tmp_path / f"e{i}.json"), **common)
         doc = read_progress(tmp_path / f"e{i}.json")
         assert doc["files_total"] == 1 and doc["files_done"] == 1 and doc["array"]["models"] == 1, i
     out = tuning / "each"
+    # a pair is scored once, by the task whose model completes it, not again by every task after
+    assert len(scored_pairs) == len(set(scored_pairs)) == 8, len(scored_pairs)
     assert not (out / "corpus").exists() or not any((out / "corpus").iterdir())     # each task removed its own
     assert len(list((out / "models").glob("*.npz"))) == 8                            # seed 0 of each cell and year
     tune.tune_models(5, "20200217", "eng", str(stub), name="one", mode="restart", **common)
