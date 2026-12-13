@@ -1041,7 +1041,7 @@ def measure_overview(m: Dict[str, Any]) -> List[Tuple[str, str, str]]:
     return [("Kind", kind, what),
             ("Words", f"{len(words)}", ", ".join(words[:6]) + (", …" if len(words) > 6 else "")),
             ("Years", f"{len(m.get('years_done') or [])}/{len(with_data)}", f"measured; {span}"
-             + (f"; {len(m.get('years_pending') or [])} pending" if m.get("years_pending") and m.get("years_done") else "")),
+             + (f"; {len(m.get('years_pending') or [])} to go" if m.get("years_pending") and m.get("years_done") else "")),
             ("Ensemble", str(man.get("ensemble_name") or "-"), f"{man.get('corpus_replicates', '?')} corpus x "
              f"{man.get('seeds_per_corpus', '?')} seed replicates; cell {man.get('cell') or '?'}")]
 
@@ -1129,5 +1129,5 @@ def format_measure(m: Dict[str, Any]) -> List[str]:
     else:
         lines.append("(no year measured yet)")
     if m.get("years_pending") and m.get("years_done"):
-        lines.append(f"pending (models not all trained yet): {m['years_pending']}")
+        lines.append(f"not measured yet: {m['years_pending']}")
     return lines

@@ -2554,8 +2554,11 @@ class LexichronApp(App):
         note = "" if rows else "(no year measured yet)"
         if m.get("years_pending") and rows:
             pend = m["years_pending"]
-            note = f"Pending, models not all trained yet: {', '.join(str(y) for y in pend[:12])}" + \
-                (f" and {len(pend) - 12} more" if len(pend) > 12 else "") + "; a run in resume mode fills them in."
+            # Only that the years have no record is known here: a run may be on its way to them,
+            # or their models may still be training. (It used to say the models were not trained.)
+            note = f"Not measured yet: {', '.join(str(y) for y in pend[:12])}" + \
+                (f" and {len(pend) - 12} more" if len(pend) > 12 else "") + \
+                ". A run in progress fills them in as it reaches them; otherwise run Measure again in resume mode."
         if m.get("provenance"):
             note = (note + "\n" if note else "") + "\n".join(format_provenance(m["provenance"])[:1])
         self.query_one("#measure-note", Static).update(note)

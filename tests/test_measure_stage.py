@@ -190,7 +190,7 @@ def test_inspection_reads_a_measure(rocks, tmp_path):
     title, prof = inspection.measure_profile(m)
     assert title.startswith("Error · 2 years") and prof[0][0] == "SE of mean"
     text = "\n".join(inspection.format_measure(m))
-    assert "measure gender" in text and "pending" in text and "doctor" in text
+    assert "measure gender" in text and "not measured yet: [1992]" in text and "not all trained" not in text and "doctor" in text
     assert inspection.measure_table(inspection.read_measure(str(tmp_path / "nowhere")))[1] == []
 
 
