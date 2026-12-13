@@ -57,7 +57,8 @@ read.
   Singularity. A Slurm cluster is what lexichron is built for.
 - On your own computer: a Linux machine works once Apptainer is installed,
   and so does Windows through WSL2 with Apptainer installed there. Macs are
-  not supported. Without Slurm you run each stage from the interface's
+  not supported: Apptainer runs only on Linux, and the image is built for
+  Intel and AMD processors, which a current Mac does not have. Without Slurm you run each stage from the interface's
   *Run* tab, which is realistic for a small corpus (COHA, or Google's
   1-grams) and not for the 5-grams.
 - Many cores (30 or more recommended for the large corpora).
