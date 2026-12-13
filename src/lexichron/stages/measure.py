@@ -106,7 +106,9 @@ def measure_series(
             the axis from the negative pole's centroid to the positive
             pole's), similarity (cosine with the centroid of the target
             words), or frequency (the word's share of the model's tokens)
-        words: The words measured, one series each. A group written
+        words: The words measured, one series each, each written as it is
+            in the models (kind, or kind_ADJ for a token Prepare kept under
+            its tag; nothing is lowercased). A group written
             surgeon|physician|doctor is one series, the mean of its members'
             values inside each model (its error is then exact)
         words_file: A file of words to measure, one per line (added to words)
@@ -277,7 +279,7 @@ def _ensemble_dir(corpus_dir: Path, ensemble: str) -> Path:
 def _words(given: Sequence[Any]) -> List[str]:
     if isinstance(given, str):
         given = given.replace(",", " ").split()
-    return [str(w).strip().lower() for w in (given or ()) if str(w).strip()]
+    return [str(w).strip() for w in (given or ()) if str(w).strip()]
 
 
 def _spec(kind: str, words, words_file, positive, negative, poles_file, target) -> Spec:

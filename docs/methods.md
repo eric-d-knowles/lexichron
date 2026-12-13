@@ -346,6 +346,12 @@ first.
   in each model is the mean of the members' values, so its error across the
   ensemble is exact where averaging the members' series afterwards would
   have to take their errors as independent.
+- **A word is taken as written.** The words measured, the poles and the
+  target are looked up in each model spelled as they were given, since
+  that is how Prepare wrote them: a token kept under its tag is `kind_ADJ`
+  and no other spelling, and one kept with a capital has the capital.
+  Nothing is lowercased on the way in, so on a lowercased corpus the list
+  is written in lowercase.
 - **Why nothing is aligned.** Each of these is a cosine or a count computed
   in one model's own space, so the arbitrary rotation between fits does not
   touch it, and a year's replicates are averaged, and their spread used, as

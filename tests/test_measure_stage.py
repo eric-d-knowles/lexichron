@@ -208,3 +208,22 @@ def test_a_word_group_is_averaged_inside_each_model(rocks, tmp_path):
     assert any(l.split("\t")[1] == "nurse|doctor" for l in series[1:])
     with pytest.raises(ValueError, match="empty word or group"):
         measures.Spec("projection", ("doctor", "|"), positive=tuple(POS), negative=tuple(NEG)).validate()
+
+
+def test_a_word_is_taken_as_written(rocks, tmp_path):
+    """A token Prepare kept under its tag (kind_ADJ) or with a capital is
+    spelled that way in the models. The list used to be lowercased, which
+    made such a word one no model had."""
+    stub, ens = _ensemble(tmp_path, years=(1990,), unfinished=())
+    for p in (ens / "y1990").glob("*.npz"):
+        v = trainer.load_vectors(str(p))
+        ws = ["kind_ADJ" if w == "doctor" else "Boys" if w == "nurse" else w for w in v.words]
+        trainer.save_vectors(trainer.Vectors(words=ws, matrix=v.matrix, counts=v.counts), str(p))
+    listed = tmp_path / "words.txt"
+    listed.write_text("Boys\ncar\n")
+    out = _run(stub, words=["kind_ADJ", "kind_adj"], words_file=str(listed))
+    record = json.loads((out / "y1990.json").read_text())
+    manifest = json.loads((out / "measure.json").read_text())
+    assert manifest["words"] == ["kind_ADJ", "kind_adj", "Boys", "car"]    # the record holds the file's words
+    n = {row["word"]: row["n"] for row in record["words"]}
+    assert n == {"kind_ADJ": 4, "kind_adj": 0, "Boys": 4, "car": 4}

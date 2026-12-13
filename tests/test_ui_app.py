@@ -1240,7 +1240,7 @@ def test_measure_stage_form_and_inspect_pane(tmp_path):
             assert app.query_one("#inspect-measure").display and not app.query_one("#inspect-generic").display
             assert not app.query_one("#inspect-ensemble").display
             assert app.query_one("#f-measure-kind").value == "projection"
-            assert app.query_one("#f-measure-words", Input).value == "doctor, nurse"
+            assert app.query_one("#f-measure-words").value == ["doctor", "nurse"]
             assert "projection of 2 words" in str(app.query_one("#measure-summary", Static).content)
             assert "on ensemble 'e1'" in str(app.query_one("#measure-summary", Static).content)
             # the Ensemble setting is itself the list of this corpus's ensembles: choosing is setting
@@ -1470,6 +1470,84 @@ def test_keep_editor_holds_one_list_of_tokens_as_written(tmp_path):
             field.post_message(KeepListField.Changed(field))
             await pilot.pause()
             assert field.summary() == "(none)" and "keep=" not in str(app.query_one("#call").content)
+        _assert_clean(app)
+
+    asyncio.run(scenario())
+
+
+def test_measure_word_lists_are_edited_and_imported_as_the_keep_list_is(tmp_path):
+    """The words to measure and the two poles are lists of hundreds in real
+    use: each has the keep list's editor, a file is imported into the list,
+    and the settings file holds the words. A word is taken as written, so a
+    token kept under its tag stays kind_ADJ."""
+    import yaml
+    from textual.widgets import Button, Input, Static
+    from lexichron.ui.app import KeepRow, WordListEditor, WordListField
+    proj = _prepared_corpus(tmp_path / "corpora", 5,
+                            "measure:\n  ensemble: e1\n  name: traits\n  words: [doctor, nurse]\n"
+                            "  positive: he, man, king\n  negative: [she, woman, queen]\n")
+    traits = tmp_path / "traits.txt"
+    traits.write_text("# sociability\nkind_ADJ\nwarm\n\nnurse\nsurgeon|physician\n")
+    poles = tmp_path / "poles.txt"
+    poles.write_text("boy\nhe\nfather|son\n")
+
+    async def scenario():
+        app = LexichronApp(str(proj), "measure")
+        async with app.run_test(size=(160, 50)) as pilot:
+            await pilot.pause()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            words = app.query_one("#f-measure-words", WordListField)
+            positive = app.query_one("#f-measure-positive", WordListField)
+            assert words.value == ["doctor", "nurse"] and words.summary() == "2 words: doctor, nurse"
+            assert positive.value == ["he", "man", "king"]              # a string of words in the file is a list
+            assert app.query_one("#f-measure-negative", WordListField).value == ["she", "woman", "queen"]
+            # the words: a file is imported, less what is listed already
+            words.query_one(".keep-edit", Button).press()
+            await pilot.pause()
+            assert isinstance(app.screen, WordListEditor)
+            assert str(app.screen.query_one("#keep-title", Static).content) == "Words to measure"
+            assert "kind_ADJ" in str(app.screen.query_one("#keep-note", Static).content)
+            app.screen.query_one(".le-path", Input).value = str(traits)
+            app.screen.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert "Imported 3 of 4" in str(app.screen.query_one("#keep-error", Static).content)
+            assert str(app.screen.query_one(".le-count", Static).content) == "5 words"
+            app.screen._ok()
+            await pilot.pause()
+            assert words.value == ["doctor", "nurse", "kind_ADJ", "warm", "surgeon|physician"]
+            # a pole: a group is refused, and the file with it
+            positive.query_one(".keep-edit", Button).press()
+            await pilot.pause()
+            assert str(app.screen.query_one("#keep-title", Static).content) == "Positive pole"
+            app.screen.query_one(".le-path", Input).value = str(poles)
+            app.screen.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert "Nothing imported" in str(app.screen.query_one("#keep-error", Static).content)
+            assert "only the words measured may be groups" in str(app.screen.query_one("#keep-error", Static).content)
+            poles.write_text("boy\nhe\n")
+            app.screen.query_one(".le-import", Button).press()
+            await pilot.pause()
+            assert [r.entry() for r in app.screen.query(KeepRow)] == ["he", "man", "king", "boy"]
+            # and the list is exported in the form it is imported in
+            out = tmp_path / "out.txt"
+            app.screen.query_one(".le-path", Input).value = str(out)
+            app.screen.query_one(".le-export", Button).press()
+            await pilot.pause()
+            assert out.read_text() == "he\nman\nking\nboy\n"
+            app.screen._ok()
+            await pilot.pause()
+            # the call, the summary and the settings file follow
+            call = str(app.query_one("#call").content)
+            assert "words=('doctor', 'nurse', 'kind_ADJ', 'warm', 'surgeon|physician')" in call
+            assert "positive=('he', 'man', 'king', 'boy')" in call
+            summary = str(app.query_one("#measure-summary", Static).content)
+            assert "projection of 5 words" in summary and "3 negative to 4 positive" in summary
+            app.action_save()
+            await pilot.pause()
+            saved = yaml.safe_load(proj.read_text())["measure"]
+            assert saved["words"] == ["doctor", "nurse", "kind_ADJ", "warm", "surgeon|physician"]
+            assert saved["positive"] == ["he", "man", "king", "boy"] and saved["negative"] == ["she", "woman", "queen"]
         _assert_clean(app)
 
     asyncio.run(scenario())

@@ -145,7 +145,10 @@ in the image; tests create their own.
   The UI's list editors (`ListEditor` in `ui/app.py`, the base of
   `KeepListEditor` and `MultigramEditor`) import a text file into the list
   and export the list to one: one entry per line, `#` lines and blank lines
-  skipped (`ngramprep/utilities/lists.py`). The editors hold the list as a
+  skipped (`ngramprep/utilities/lists.py`). Measure's word lists (the
+  words, each pole, the target) use the keep list's editor under another
+  heading (`WordListEditor`), and a word there is taken as written, never
+  lowercased, because a kept token may hold a tag or a capital. The editors hold the list as a
   model and make rows only for what the search matches (`EDITOR_ROWS`), so
   hundreds of entries stay usable; read rows back with `_sync` before
   touching `items`. `keep_file` and `combine_file` (both Prepare) read a

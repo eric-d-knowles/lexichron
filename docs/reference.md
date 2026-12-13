@@ -134,6 +134,9 @@ beings => human-being`). Details: [methods.md](methods.md#combined-sequences).
 
 #### Long lists
 
+(Measure's lists, the words to measure, the two poles and the target, are
+edited and imported the same way; what differs is said at the end.)
+
 The two lists are kept in the settings file, which is the record of how a
 treatment was made. A list that exists as a text file (one entry per line,
 written as it would be in the settings file; blank lines and lines that
@@ -153,6 +156,15 @@ start with `#` skipped) gets there in one of two ways:
   not part of the settings file: change it after a run and the next Prepare
   run has to start over, as it would if the list had changed, and two
   treatments that name the same file change together.
+
+Measure's word lists work the same way. *Words to measure*, *Positive
+pole*, *Negative pole* and *Target words* each have the editor, with Import
+and Export of a file of one word per line; a group (`surgeon|physician`)
+is one line, and only the words measured may be groups. From the command
+line, `words_file` and `poles_file` (under *Advanced*) are read at run
+time; a poles file holds both poles, on two lines or as one
+`positive,negative` pair per line. The measure's own record
+(`measure.json`) holds the words used, wherever they came from.
 
 - **Resuming.** The work is split into key ranges balanced by data volume;
   each range's output and its marker go in together, so an interrupted run

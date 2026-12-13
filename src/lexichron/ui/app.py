@@ -178,6 +178,14 @@ def _to_widget_text(value: Any) -> str:
     return str(value)
 
 
+def _word_entries(value: Any) -> List[str]:
+    """A word list of the Measure stage as the settings file may hold it: a
+    list, or words in one string separated by commas or spaces."""
+    if isinstance(value, str):
+        return value.replace(",", " ").split()
+    return [str(v) for v in value] if isinstance(value, (list, tuple, set)) else []
+
+
 def _from_widget(field: Field, raw: Any) -> Any:
     """Convert a widget value back to a project-file value (None = unset)."""
     if field.kind == "bool":
@@ -1170,14 +1178,15 @@ class MultigramField(Horizontal):
 class KeepRow(Horizontal):
     """One token kept as written."""
 
-    def __init__(self, token: str, **kwargs) -> None:
+    def __init__(self, token: str, placeholder: str = "token as it should appear in the database",
+                 **kwargs) -> None:
         super().__init__(classes="keep-row", **kwargs)
         self._token = token
+        self._placeholder = placeholder
         self.removed = False
 
     def compose(self) -> ComposeResult:
-        yield Input(value=self._token, classes="keep-token", compact=True,
-                    placeholder="token as it should appear in the database")
+        yield Input(value=self._token, classes="keep-token", compact=True, placeholder=self._placeholder)
         yield Button("✕", classes="keep-remove", compact=True)
 
     def entry(self) -> str:
@@ -1199,6 +1208,17 @@ class KeepListEditor(ListEditor):
     CSS_PREFIX = "keep"
     NOUNS = ("token", "tokens")
     FILE_HINT = "a text file, one token per line (# for comments)"
+    HEADING = "Keep as written"
+    NOTE = ("Write each token as it should appear in the database. No transform changes it and no "
+            "rule excludes it, the vocabulary size included. boys keeps the plural apart from boy: "
+            "boys, Boys and BOYS all become boys (with Lowercase on). Boys keeps that capitalized "
+            "spelling alone. boy leaves boys to become boy as usual, and guarantees boy its place. "
+            "A token is kept when its spelling in the data is the entry, when it is the entry "
+            "but for capitals (a lowercase entry, Lowercase on), or when the transforms turn it "
+            "into the entry. With tagged tokens, kind_ADJ gives the adjective its own token, "
+            "written kind_ADJ; every other kind is still kind.")
+    PLACEHOLDER = "token as it should appear in the database"
+    ONE_WORD = "a token is one word (to make one of several, use Combine sequences)"
 
     DEFAULT_CSS = """
     KeepListEditor { align: center middle; }
@@ -1232,7 +1252,7 @@ class KeepListEditor(ListEditor):
         return not item
 
     def _row(self, item: Any) -> "KeepRow":
-        return KeepRow(item)
+        return KeepRow(item, self.PLACEHOLDER)
 
     def _text(self, item: Any) -> str:
         return item
@@ -1242,7 +1262,7 @@ class KeepListEditor(ListEditor):
 
     def _from_line(self, line: str) -> Any:
         if len(line.split()) != 1:
-            raise ValueError(f"'{line}' has a space, and a token is one word")
+            raise ValueError(f"'{line}' has a space, and {self.ONE_WORD.split(' (')[0]}")
         return line
 
     def _to_line(self, item: Any) -> str:
@@ -1250,22 +1270,15 @@ class KeepListEditor(ListEditor):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="keep-box"):
-            yield Static("Keep as written", id="keep-title")
-            yield Static("Write each token as it should appear in the database. No transform changes it and no "
-                         "rule excludes it, the vocabulary size included. boys keeps the plural apart from boy: "
-                         "boys, Boys and BOYS all become boys (with Lowercase on). Boys keeps that capitalized "
-                         "spelling alone. boy leaves boys to become boy as usual, and guarantees boy its place. "
-                         "A token is kept when its spelling in the data is the entry, when it is the entry "
-                         "but for capitals (a lowercase entry, Lowercase on), or when the transforms turn it "
-                         "into the entry. With tagged tokens, kind_ADJ gives the adjective its own token, "
-                         "written kind_ADJ; every other kind is still kind.", id="keep-note")
+            yield Static(self.HEADING, id="keep-title")
+            yield Static(self.NOTE, id="keep-note")
             yield from self._tools()
             with VerticalScroll(id="keep-rows"):
                 yield from self._first_rows()
             yield from self._file_tools()
             yield Static("", id="keep-error")
             with Horizontal(id="keep-buttons"):
-                yield Button("Add a token", id="keep-add", compact=True)
+                yield Button(f"Add a {self.NOUNS[0]}", id="keep-add", compact=True)
                 yield Button("Cancel", id="keep-cancel")
                 yield Button("OK", id="keep-ok", variant="primary")
 
@@ -1283,8 +1296,7 @@ class KeepListEditor(ListEditor):
         for _, row in self._shown:                              # checked before the rows are read back,
             token = row.entry()                                 # so that the one at fault is still on screen
             if " " in token and not row.removed:
-                self._note(f"'{token}' has a space: a token is one word (to make one of several, use Combine "
-                           f"sequences).")
+                self._note(f"'{token}' has a space: {self.ONE_WORD}.")
                 return
         self._sync()
         self.dismiss(list(dict.fromkeys(self.items)))
@@ -1300,9 +1312,15 @@ class KeepListField(Horizontal):
             super().__init__()
             self.field = field
 
+    EDITOR: Any = None           # the editor Edit opens (KeepListEditor, set below the class)
+    NOUNS = ("token", "tokens")
+
     def __init__(self, entries: Optional[List[Any]], **kwargs) -> None:
         super().__init__(classes="keep-field", **kwargs)
         self._entries: List[str] = [str(t) for t in (entries or [])]
+
+    def _editor(self) -> "KeepListEditor":
+        return (self.EDITOR or KeepListEditor)(self._entries)
 
     def compose(self) -> ComposeResult:
         yield Button("Edit…", classes="keep-edit", compact=True)
@@ -1320,7 +1338,7 @@ class KeepListField(Horizontal):
         if not self._entries:
             return "(none)"
         n = len(self._entries)
-        text = f"{n} token{'s' if n != 1 else ''}: " + ", ".join(self._entries)
+        text = f"{n} {self.NOUNS[0] if n == 1 else self.NOUNS[1]}: " + ", ".join(self._entries)
         return text if len(text) <= 90 else text[:89] + "…"
 
     @on(Button.Pressed, ".keep-edit")
@@ -1333,7 +1351,60 @@ class KeepListField(Horizontal):
                 self.query_one(".keep-summary", Static).update(self.summary())
                 self.post_message(self.Changed(self))
 
-        self.app.push_screen(KeepListEditor(self._entries), done)
+        self.app.push_screen(self._editor(), done)
+
+
+class WordListEditor(KeepListEditor):
+    """A list of words of the Measure stage (the words measured, a pole, the
+    target), a row each: the keep list's editor with its own explanation.
+    A word is written as it is in the models."""
+
+    NOUNS = ("word", "words")
+    FILE_HINT = "a text file, one word per line (# for comments)"
+    PLACEHOLDER = "word as it is in the models"
+    ONE_WORD = "an entry is one word"
+    WHICH = {
+        "words": ("Words to measure",
+                  "Each word gets a series. Write a word as it is in the models: kind, or kind_ADJ for a token "
+                  "that Prepare kept under its tag. A group written surgeon|physician|doctor is one series, "
+                  "the mean of its members inside each model. Words a year's models lack are reported with how "
+                  "many replicates had them."),
+        "positive": ("Positive pole",
+                     "The words of the positive end of the axis (at least 3), each as it is in the models. The "
+                     "axis runs from the centroid of the negative pole to the centroid of this one."),
+        "negative": ("Negative pole",
+                     "The words of the negative end of the axis (at least 3), each as it is in the models. The "
+                     "axis runs from the centroid of this pole to the centroid of the positive one."),
+        "target": ("Target words",
+                   "The word, or words, whose centroid each measured word is compared with, each as it is in "
+                   "the models."),
+    }
+
+    def __init__(self, entries: List[str], which: str = "words") -> None:
+        self.HEADING, self.NOTE = self.WHICH[which]
+        self.groups = which == "words"                      # only the words measured may be groups
+        super().__init__(entries)
+
+    def _from_line(self, line: str) -> Any:
+        if len(line.split()) != 1 or "," in line:
+            raise ValueError(f"'{line}' is more than one word, and a line holds one"
+                             + (" (or one group, a|b|c)" if self.groups else ""))
+        if "|" in line and not self.groups:
+            raise ValueError(f"'{line}' is a group, and only the words measured may be groups")
+        return line
+
+
+class WordListField(KeepListField):
+    """One of Measure's word lists on the form; ``value`` is the list."""
+
+    NOUNS = ("word", "words")
+
+    def __init__(self, entries: Optional[List[Any]], which: str = "words", **kwargs) -> None:
+        super().__init__(entries, **kwargs)
+        self.which = which
+
+    def _editor(self) -> "KeepListEditor":
+        return WordListEditor(self._entries, self.which)
 
 
 class LexichronApp(App):
@@ -1876,6 +1947,8 @@ class LexichronApp(App):
                 w = MultigramField(list(current) if isinstance(current, (list, tuple, set)) else [], id=wid)
             elif f.kind == "keeplist":
                 w = KeepListField(list(current) if isinstance(current, (list, tuple, set)) else [], id=wid)
+            elif f.kind == "wordlist":
+                w = WordListField(_word_entries(current), which=f.name, id=wid)
             elif f.kind == "range":
                 lo, hi = ("", "")
                 if isinstance(current, (list, tuple)) and len(current) == 2:
@@ -2065,7 +2138,7 @@ class LexichronApp(App):
             had = self.config.get(_yaml_section(sec.name)) or {}
             for f in sec.fields:
                 w = self.query_one(f"#f-{sec.name}-{f.name}")
-                if f.kind in ("keeplist", "multigrams"):       # a list, written when it has entries
+                if f.kind in ("keeplist", "multigrams", "wordlist"):   # a list, written when it has entries
                     if w.value:
                         vals[f.name] = w.value
                     continue
@@ -2988,6 +3061,8 @@ class LexichronApp(App):
             self.query_one(f"{wid}-end").value = hi
         elif f.kind in ("multigrams", "keeplist"):
             w.set_value(list(value) if isinstance(value, (list, tuple, set)) else [])
+        elif f.kind == "wordlist":
+            w.set_value(_word_entries(value))
         else:
             w.value = _to_widget_text(value)
 

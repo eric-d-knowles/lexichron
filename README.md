@@ -403,6 +403,10 @@ standard error.
 | `frequency` | The word's share of the text | nothing more |
 
 A word may be a group, `surgeon|physician|doctor`, measured as one series.
+Write each word as it is in the models: `kind`, or `kind_ADJ` for a token
+that Prepare kept under its tag. A long list is imported from a text file,
+one word per line, in the window that *Edit…* opens beside the words and
+beside each pole.
 
 **What it writes**, under `models/<ensemble>/measures/<name>/`:
 

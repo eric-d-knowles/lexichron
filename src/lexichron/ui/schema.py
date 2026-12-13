@@ -51,7 +51,7 @@ HIDDEN = {"progress_path", "write_batch_size", "open_type",   # open_type: write
 ADVANCED = {"archive_path_stub", "spool_dir", "chunk_entries", "random_seed", "max_unit_tokens",
             # lists read from a file at run time: for the command line and notebooks. In the UI a
             # file is imported into the list (the editors' Import), and the settings file holds it.
-            "combine_file", "keep_file",
+            "combine_file", "keep_file", "words_file", "poles_file",
             "verify_counts", "allow_unparsed_lines",
             # prepare
             "text_language", "vocabulary_spell_check", "progress_path",
@@ -371,12 +371,22 @@ HELP: Dict[str, str] = {
     "measure.ensemble": "The trained ensemble to measure, from those under <corpus>/models/ (newest first). A directory elsewhere can be named in the settings file; the list then shows it as written.",
     "measure.name": "Name of this measure; its files go to <ensemble>/measures/<name>/. One name holds one specification: another axis or word list is another name.",
     "measure.kind": "projection: each word's cosine with the axis from the negative pole's centroid to the positive pole's, both built inside the model. similarity: cosine with the centroid of the target words. frequency: the word's share of the model's tokens.",
-    "measure.words": "The words to measure, comma-separated; each gets a series. A group written surgeon|physician|doctor is one series, the mean of its members inside each model. Words a year's models lack are reported with how many replicates had them.",
-    "measure.words_file": "A file of words to measure, one per line (added to the list).",
-    "measure.positive": "Pole words of the positive end of the axis, comma-separated (at least 3). Pairs (he/she, man/woman) go as two lists: the axis is the same.",
+    "measure.words": ("The words to measure; each gets a series. Edit opens a window with a row per word, a search "
+                      "box for a long list, and Import and Export for a text file of one word per line. A word is "
+                      "written as it is in the models (kind, or kind_ADJ for a token Prepare kept under its tag). "
+                      "A group written surgeon|physician|doctor is one series, the mean of its members inside each "
+                      "model. Words a year's models lack are reported with how many replicates had them."),
+    "measure.words_file": ("A text file of words to measure read each time the stage runs and added to the list "
+                           "above: one per line. For the command line and notebooks; in this form, import the "
+                           "file into the list instead (Edit, then Import), so that the settings file holds the "
+                           "words."),
+    "measure.positive": ("Pole words of the positive end of the axis (at least 3), edited and imported as the words "
+                         "to measure are. Pairs (he/she, man/woman) go as two lists: the axis is the same."),
     "measure.negative": "Pole words of the negative end (at least 3).",
-    "measure.poles_file": "A file of pole words: two lines (positive, then negative), or one positive,negative pair per line. Added to the lists.",
-    "measure.target": "For a similarity: the word, or words, whose centroid each word is compared with, comma-separated.",
+    "measure.poles_file": ("A text file of pole words read each time the stage runs and added to the two lists: two "
+                           "lines (positive, then negative), or one positive,negative pair per line. For the "
+                           "command line and notebooks; in this form, import a file into each pole instead."),
+    "measure.target": "For a similarity: the word, or words, whose centroid each word is compared with.",
     "measure.years": "First and last year to measure. Blank: every year of the ensemble.",
     "measure.mode": "resume keeps years already measured and fills in the rest (years whose models are still training are left pending); restart deletes this measure first.",
     "measure.workers": "Models read at once; each holds a whole model in memory. Blank: 8, or the job's CPUs if fewer.",
@@ -387,7 +397,7 @@ HELP: Dict[str, str] = {
 @dataclass
 class Field:
     name: str                 # key in the settings file
-    kind: str                 # "text" | "int" | "float" | "bool" | "optbool" | "choice" | "list" | "path" | "range" | "grid" | "multigrams" | "keeplist"
+    kind: str                 # "text" | "int" | "float" | "bool" | "optbool" | "choice" | "list" | "path" | "range" | "grid" | "multigrams" | "keeplist" | "wordlist"
     default: Any = None
     required: bool = False
     choices: Optional[List[str]] = None
@@ -443,6 +453,8 @@ def _kind_for(annotation: Any, default: Any, name: str, stage: str = "") -> str:
         return "multigrams"
     if name == "keep":
         return "keeplist"
+    if stage == "measure" and name in ("words", "positive", "negative", "target"):
+        return "wordlist"                                  # a list edited in a window, with import and export
     if name == "ensemble" and stage == "measure":
         return "ensemble"                                  # a list of the corpus's ensembles
     if name.endswith("_dataset"):

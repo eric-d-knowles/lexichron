@@ -167,12 +167,14 @@ def measure(vectors: Vectors, spec: Spec) -> Measured:
 # ---------------------------------------------------------------- inputs
 def read_word_list(path: str | Path) -> List[str]:
     """One word per line (or several separated by commas or spaces); blank
-    lines and ``#`` comments skipped; lowercased, in order, once each."""
+    lines and ``#`` comments skipped; in order, once each. A word is taken
+    as written: a token kept under its tag (``kind_ADJ``) or with a capital
+    is spelled that way in the models."""
     words: List[str] = []
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
-            words += [w.strip().lower() for w in line.replace(",", " ").split() if w.strip()]
+            words += [w.strip() for w in line.replace(",", " ").split() if w.strip()]
     return list(dict.fromkeys(words))
 
 
@@ -186,13 +188,13 @@ def read_pole_lists(path: str | Path) -> Tuple[List[str], List[str]]:
     lines = [l for l in lines if l]
     if not lines:
         raise ValueError(f"{path}: no pole words")
-    pairs = [[w.strip().lower() for w in l.replace("\t", ",").split(",") if w.strip()] for l in lines]
+    pairs = [[w.strip() for w in l.replace("\t", ",").split(",") if w.strip()] for l in lines]
     if all(len(p) == 2 for p in pairs) and (len(lines) != 2 or all(" " not in l for l in lines)):
         return [p[0] for p in pairs], [p[1] for p in pairs]
     if len(lines) != 2:
         raise ValueError(f"{path}: expected two lines of pole words (positive, then negative), or one "
                          f"positive,negative pair per line")
-    split = lambda l: [w.strip().lower() for w in l.replace(",", " ").split() if w.strip()]
+    split = lambda l: [w.strip() for w in l.replace(",", " ").split() if w.strip()]
     return split(lines[0]), split(lines[1])
 
 
