@@ -99,8 +99,9 @@ def guidance(stage: str, source: str = "ngrams", unit: Optional[str] = None,
             "tune": "Sizing: a search trains (cells x sampled years x models per year); Jobs shares the "
                     "models out over a job array, up to one model to a job. With a job per model, give each "
                     "the CPUs of one model (8 to 16) and it starts sooner than a large job would.",
-            "train": "Sizing: an ensemble trains (corpus replicates x seeds) models for every year; Jobs splits "
-                     "the years over a job array.",
+            "train": "Sizing: an ensemble trains (corpus replicates x seeds) models for every year; Jobs shares "
+                     "the corpus resamples (years x corpus replicates) over a job array, up to one a job. A "
+                     "job with one resample trains only its seeds' models: give it their CPUs (8 to 16).",
             "measure": "Sizing: measuring reads each model once; one small job is usually enough.",
         }.get(stage, "")
     unit = unit or "sentences"

@@ -351,9 +351,10 @@ The tabs:
   `~/.lexichron/slurm.yaml`, then the corpus file's `slurm:` section; a line
   says where each value came from, and a note says how to size the job.
   *Write batch script* writes `lexichron.<stage>.sbatch`; *Submit* also
-  submits it. *Jobs* above 1 makes a job array: train and measure give each
-  task every N-th year, and tune shares out its models, down to one model
-  a task. It needs a named search or ensemble. The tab estimates the
+  submits it. *Jobs* above 1 makes a job array: tune shares out its models, down to one model
+  a task; train shares out its corpus resamples (years times corpus
+  replicates), down to one a task; measure gives each task every N-th
+  year. It needs a named search or ensemble. The tab estimates the
   job's memory and asks before submitting one that looks too small, and it
   asks before anything that would delete earlier output. A script is never
   written without an account.
@@ -394,7 +395,8 @@ directory named `$USER`.
     logs/                       one log per prepare run
     tuning/<name>/              a hyperparameter search (tune): models, scores, tables
     models/<name>/              an ensemble of final models (train): train.json,
-                                y<year>/c<corpus>_s<seed>.npz, y<year>/year.json
+                                y<year>/c<corpus>_s<seed>.npz, y<year>/c<corpus>.json,
+                                y<year>/year.json
     lexichron.yaml              the settings the UI saved
     .lexichron/runs/            progress records of every run
 ```

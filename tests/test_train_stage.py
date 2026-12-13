@@ -129,8 +129,9 @@ def test_train_writes_an_ensemble_per_year_with_its_noise_profile(rocks, tmp_pat
     assert trained == [] and read_progress(tmp_path / "p2.json")["files_skipped"] == 18
     again = json.loads((out / "y1991" / "year.json").read_text())
     assert again["models_on_disk"] == 6 and again["axis_words"] == year["axis_words"]
-    assert again["models"][0]["vocab_size"] == year["models"][0]["vocab_size"]      # read from the model itself
-    assert again["train_seconds"] is None                                            # not known to this run
+    assert again["models"][0]["vocab_size"] == year["models"][0]["vocab_size"]
+    # what the run that trained them wrote down for each resample is still there
+    assert again["train_seconds"] is not None and [c["year"] for c in again["corpora"]] == [1991] * 3
     refreshed = json.loads((out / "y1992" / "year.json").read_text())
     assert refreshed["neigh_seed_overlap"] == old_1992["neigh_seed_overlap"]        # the family is back, same figure
     assert (out / "y1990" / "year.json").stat().st_mtime_ns == kept_1990             # a current record is left alone
@@ -154,7 +155,9 @@ def test_resampling_none_is_a_seed_only_ensemble(rocks, tmp_path):
         train.train_models(5, "20200217", "eng", str(stub), years=(1800, 1801), name="e3", train_fn=fake_train)
 
 
-def test_a_job_array_shares_the_years(rocks, tmp_path):
+def test_a_job_array_shares_the_corpus_resamples(rocks, tmp_path):
+    """An array is split by corpus resample, round-robin over every year's:
+    a year's record is written by the task that lands its last model."""
     stub = tmp_path / "corpora"
     _corpus(stub, [1990, 1991, 1992])
     common = dict(years=(1990, 1992), vector_size=8, window=2, min_count=2, epochs=1, corpus_replicates=2,
@@ -164,19 +167,89 @@ def test_a_job_array_shares_the_years(rocks, tmp_path):
     with pytest.raises(ValueError, match="need a name for the ensemble"):
         train.train_models(5, "20200217", "eng", str(stub), array_task=0, array_count=2, **dict(common, name=""))
     assert not (stub / "20200217" / "eng" / "5gram_files" / "models").exists()
+    # task 0 of 2: the first resample of each year
     out = Path(train.train_models(5, "20200217", "eng", str(stub), array_task=0, array_count=2,
                                   progress_path=str(tmp_path / "t0.json"), **common))
     doc0 = read_progress(tmp_path / "t0.json")
-    assert doc0["array"] == {"task": 0, "count": 2, "years": [1990, 1992]} and doc0["files_total"] == 4
-    assert sorted(p.name for p in out.glob("y*")) == ["y1990", "y1992"] and "so far" in doc0["message"]
+    assert doc0["array"] == {"task": 0, "count": 2, "years": [1990, 1991, 1992], "corpora": 3}
+    assert doc0["files_total"] == 3 and "0 of 3 years complete so far" in doc0["message"]
+    assert sorted(str(p.relative_to(out)) for p in out.glob("y*/*.npz")) == [f"y{y}/c00_s0.npz" for y in (1990, 1991, 1992)]
+    assert not list(out.glob("y*/year.json")) and len(list(out.glob("y*/c00.json"))) == 3
     train.train_models(5, "20200217", "eng", str(stub), array_task=1, array_count=2,
                        progress_path=str(tmp_path / "t1.json"), **common)
     doc1 = read_progress(tmp_path / "t1.json")
-    assert doc1["files_total"] == 2 and "3 of 3 years complete" in doc1["message"] and "so far" not in doc1["message"]
-    assert len(list(out.glob("y*/year.json"))) == 3
-    train.train_models(5, "20200217", "eng", str(stub), array_task=4, array_count=5,
-                       progress_path=str(tmp_path / "t4.json"), **common)
-    assert "no year falls" in read_progress(tmp_path / "t4.json")["message"]
+    assert doc1["files_total"] == 3 and "3 of 3 years complete" in doc1["message"] and "so far" not in doc1["message"]
+    assert len(list(out.glob("y*/year.json"))) == 3 and not list(out.glob("y*/*.claim"))
+    record = json.loads((out / "y1991" / "year.json").read_text())
+    # the record has the facts of the resample another task trained, from what that task wrote down
+    assert record["models_on_disk"] == 2 and len(record["corpora"]) == 2
+    assert all("seconds" in m for m in record["models"])
+    train.train_models(5, "20200217", "eng", str(stub), array_task=6, array_count=7,
+                       progress_path=str(tmp_path / "t6.json"), **common)
+    assert "no corpus resample falls" in read_progress(tmp_path / "t6.json")["message"]
+
+
+def test_an_array_with_a_task_per_resample_gives_the_ensemble_of_one_job(rocks, tmp_path, monkeypatch):
+    """As many tasks as corpus resamples, in any order: the models and the
+    year records are those of the ensemble trained in one job, and each
+    year's record is written once."""
+    import random
+    from lexichron.training.trainer import load_vectors
+    stub = tmp_path / "corpora"
+    _corpus(stub, [1990, 1991])
+    _datasets(tmp_path, monkeypatch)
+    common = dict(years=(1990, 1991), vector_size=8, window=2, min_count=2, epochs=1, corpus_replicates=3,
+                  seeds_per_corpus=2, noise_seed=5, workers=1, train_fn=fake_train)
+    records = []
+    real = train._year_record
+    monkeypatch.setattr(train, "_year_record", lambda out_dir, year, *a, **kw: (
+        records.append(year), real(out_dir, year, *a, **kw))[1])
+    order = list(range(6))
+    random.Random(1).shuffle(order)
+    for i in order:
+        out = Path(train.train_models(5, "20200217", "eng", str(stub), name="each", array_task=i, array_count=6,
+                                      progress_path=str(tmp_path / f"e{i}.json"), **common))
+        assert read_progress(tmp_path / f"e{i}.json")["files_total"] == 2, i
+    assert sorted(records) == [1990, 1991]                                # once each, by the task that completed it
+    # a task that comes back finds its models and the year's record, and writes nothing
+    train.train_models(5, "20200217", "eng", str(stub), name="each", array_task=order[-1], array_count=6, **common)
+    assert sorted(records) == [1990, 1991]
+    whole = Path(train.train_models(5, "20200217", "eng", str(stub), name="one", mode="restart", **common))
+    for year in (1990, 1991):
+        a = json.loads((out / f"y{year}" / "year.json").read_text())
+        b = json.loads((whole / f"y{year}" / "year.json").read_text())
+        assert a.keys() == b.keys()
+        for key in a:
+            if key in ("models", "train_seconds"):
+                continue                                                  # the seconds each model took
+            same = a[key] == b[key] or (a[key] != a[key] and b[key] != b[key]) or \
+                (isinstance(a[key], float) and abs(a[key] - b[key]) < 1e-9)
+            assert same, (year, key, a[key], b[key])
+        assert [m["model"] for m in a["models"]] == [m["model"] for m in b["models"]]
+        for name in (m["model"] for m in a["models"]):
+            x = load_vectors(str(out / f"y{year}" / f"{name}.npz"))
+            y = load_vectors(str(whole / f"y{year}" / f"{name}.npz"))
+            assert x.words == y.words and (x.matrix == y.matrix).all()
+
+
+def test_a_years_record_is_left_to_the_task_that_claimed_it(rocks, tmp_path):
+    """The record reads every model of the year, so the tasks that land a
+    year's last models together must not all write it: one claims it. A
+    claim left by a task that died is taken over after an hour."""
+    import os, time
+    stub = tmp_path / "corpora"
+    _corpus(stub, [1990])
+    common = dict(years=(1990, 1990), vector_size=8, window=2, min_count=2, epochs=1, corpus_replicates=2,
+                  seeds_per_corpus=1, name="claim", workers=1, axis_lexicon="none", train_fn=fake_train)
+    out = Path(train.train_models(5, "20200217", "eng", str(stub), array_task=0, array_count=2, **common))
+    claim = out / "y1990" / "year.json.claim"
+    claim.touch()                                                        # a sibling is writing the record
+    train.train_models(5, "20200217", "eng", str(stub), array_task=1, array_count=2, **common)
+    assert len(list(out.glob("y1990/*.npz"))) == 2 and not (out / "y1990" / "year.json").exists()
+    old = time.time() - train.CLAIM_SECONDS - 60
+    os.utime(claim, (old, old))                                          # it died: any later run writes it
+    train.train_models(5, "20200217", "eng", str(stub), array_task=1, array_count=2, **common)
+    assert (out / "y1990" / "year.json").exists() and not claim.exists()
 
 
 def test_cli_runs_train_from_a_settings_file(rocks, tmp_path, monkeypatch):

@@ -14,7 +14,12 @@ question; projecting your own words onto your own axis is a later stage.
 
 A run this size spans jobs: ``mode: resume`` trains only the models not on
 disk, and ``array_task`` / ``array_count`` (the Submit tab's *Jobs*) split
-the years over the tasks of a job array, each writing its own years.
+the ensemble over the tasks of a job array. The unit of the split is a
+year's corpus resample with the models fitted to it (``seeds_per_corpus``
+of them): a study of 120 years and 20 resamples is 2,400 units, and so up
+to 2,400 tasks. Each task writes a small record of its units
+(``y1990/c03.json``), and a year's ``year.json`` is written by whichever
+task finds all the year's models on disk.
 """
 from __future__ import annotations
 
@@ -146,9 +151,10 @@ def train_models(
         temp_dir: Where corpus files are written (default: inside the
             directory; a job's $TMPDIR is faster, and may be written as "$TMPDIR")
         array_task: This run's task in a job array (0-based), with
-            array_count: it trains every array_count-th year from this one.
-            Set by the batch script from Slurm's $SLURM_ARRAY_TASK_ID; blank
-            outside an array
+            array_count: of the ensemble's corpus resamples (every year's,
+            in year order) it takes every array_count-th from this one, and
+            trains the models fitted to them. Set by the batch script from
+            Slurm's $SLURM_ARRAY_TASK_ID; blank outside an array
         array_count: How many tasks the job array has
         progress_path: Progress document for the UI
         source: The kind of corpus: ``ngrams`` (Google Books) or ``davies``.
@@ -251,7 +257,9 @@ def train_models(
     if not all_years:
         progress.finish("failed", f"no year of {first}-{last} has data in {db_path}")
         raise ValueError(f"no year of {first}-{last} has data in {db_path}")
-    mine = task_share(all_years, task)
+    # an array is split by corpus resample: the unit is one corpus file and the models fitted to it
+    units = task_share([(y, c) for y in all_years for c in range(corpora)], task)
+    mine = sorted({y for y, _ in units})
     manifest = {"cell": cell.as_dict(), "cell_stem": cell.stem, "years": [first, last], "year_step": step, "years_with_data": all_years,
                 "corpus_replicates": corpora, "seeds_per_corpus": seeds, "resampling": resampling,
                 "noise_seed": int(noise_seed), "unk_mode": unk_mode,
@@ -259,8 +267,9 @@ def train_models(
                 "layout": "y<year>/c<corpus>_s<seed>.npz"}
     write_json(out_dir / MANIFEST_FILE, manifest)
     if task is not None:
-        progress.doc["array"] = {"task": task.index, "count": task.count, "years": mine}
-    tasks = plan_replicas(cell, mine, corpora, seeds, int(noise_seed))
+        progress.doc["array"] = {"task": task.index, "count": task.count, "years": mine, "corpora": len(units)}
+    mine_units = set(units)
+    tasks = [t for t in plan_replicas(cell, mine, corpora, seeds, int(noise_seed)) if t.corpus_key in mine_units]
     for y in mine:
         (out_dir / f"y{y}").mkdir(exist_ok=True)
     existing = {t.stem for t in tasks if (out_dir / f"{t.stem}.npz").exists()}
@@ -275,7 +284,8 @@ def train_models(
         if t.stem in existing:
             ensemble["in_hand"][str(t.year)] = ensemble["in_hand"].get(str(t.year), 0) + 1
     progress.doc["ensemble"] = ensemble
-    share = f" ({task.label}: {len(mine)} years)" if task else ""
+    share = (f" ({task.label}: {len(units)} of the {len(all_years) * corpora} corpus resamples, in "
+             f"{len(mine)} year{'s' if len(mine) != 1 else ''})" if task else "")
     bins = f" in {step}-year bins, each under its first year" if step > 1 else ""
     print(f"Ensemble '{name}': {cell.stem}; years {first}-{last}{bins} ({len(all_years)} with data"
           f"{f', {skipped} without' if skipped else ''}){share}; {corpora} corpus x {seeds} seed replicates "
@@ -283,9 +293,10 @@ def train_models(
           f"{parallel} at a time x {per_model} threads")
     logger.info("cell %s; years %s%s; %d models; %d already trained", cell.stem, mine, share, len(tasks),
                 len(existing))
-    if task is not None and not mine:
-        progress.finish("done", f"{task.label}: no year falls to this task")
-        print(f"{task.label}: no year falls to this task (there are {len(all_years)}); nothing to do")
+    if task is not None and not units:
+        progress.finish("done", f"{task.label}: no corpus resample falls to this task")
+        print(f"{task.label}: no corpus resample falls to this task (there are {len(all_years) * corpora}); "
+              f"nothing to do")
         return str(out_dir)
 
     t_start = time.perf_counter()
@@ -328,8 +339,67 @@ def train_models(
         progress.file_done(t.stem, entries=n, chunks=0, uncompressed_bytes=0, counters={"models": 1})
 
     def on_corpus_done(key: Tuple[int, int]) -> None:
+        """A resample's models are all in: what this run knows of it goes
+        on disk (the year's record is written by whichever task completes
+        the year, which did not train most of it), then the corpus goes."""
+        year, c = key
+        path = out_dir / f"y{year}" / UNIT_FILE.format(c=c)
+        unit = _read_json(path)
+        models = {m["model"]: m for m in unit.get("models", [])}
+        models.update({f["model"]: f for stem, f in model_facts.items()
+                       if stem.startswith(f"y{year}/") and f["corpus"] == c})
+        if key in corpus_stats:
+            unit["corpus"] = corpus_stats[key].as_dict()
+        unit["models"] = [models[name] for name in sorted(models)]
+        write_json(path, unit)
         if not temp_dir:
             corpus_path(key).unlink(missing_ok=True)
+
+    def year_complete(year: int) -> bool:
+        return all((out_dir / f"y{year}" / f"c{c:02d}_s{s_}.npz").exists()
+                   for c in range(corpora) for s_ in range(seeds))
+
+    def record_current(year: int) -> bool:
+        """Whether the year's record is there, has every profile this run
+        measures, and is newer than all the year's models, so made from them."""
+        path = out_dir / f"y{year}" / YEAR_FILE
+        if _record_stale(path, yard, profile):
+            return False
+        try:
+            made = path.stat().st_mtime_ns
+            return all(m.stat().st_mtime_ns <= made for m in (out_dir / f"y{year}").glob("c*_s*.npz"))
+        except OSError:
+            return False
+
+    def record_year(year: int) -> bool:
+        """Write the year's record if its models are all on disk and no
+        current record is: once, though every task of an array that
+        finishes the year's last models finds it complete. The record reads
+        every model of the year, so the first task to get here says so with
+        a claim file and the others leave it alone; a claim an hour old is a
+        task that died, and is taken over."""
+        if not year_complete(year) or record_current(year):
+            return False
+        claim = out_dir / f"y{year}" / (YEAR_FILE + ".claim")
+        for attempt in range(2):
+            try:
+                os.close(os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except FileExistsError:
+                try:
+                    stale = time.time() - claim.stat().st_mtime > CLAIM_SECONDS
+                except OSError:
+                    stale = True                         # released just now
+                if not stale or attempt:
+                    logger.info("year %s: another task is writing its record", year)
+                    return False
+                claim.unlink(missing_ok=True)
+        try:
+            if not record_current(year):                 # not written while this task was getting the claim
+                finish_year(year)
+        finally:
+            claim.unlink(missing_ok=True)
+        return True
 
     def finish_year(year: int) -> None:
         """A year's models are all in: its record, with the noise profile
@@ -349,12 +419,14 @@ def train_models(
         for t in todo:
             progress.file_started(t.stem)
         for year in mine:
-            if not any(t.year == year for t in todo) and _record_stale(out_dir / f"y{year}" / YEAR_FILE, yard, profile):
-                finish_year(year)     # complete from an earlier run: its record missing, or short of a profile
+            if not any(t.year == year for t in todo):
+                record_year(year)     # complete from an earlier run: its record missing, or short of a profile
 
         def year_done(year: int) -> None:
-            finish_year(year)
-            years_done.append(year)
+            """This run's models of the year are in; the year is done when
+            every task's are."""
+            if record_year(year):
+                years_done.append(year)
 
         if todo:
             with progress.long_phase("training"):
@@ -380,6 +452,18 @@ def train_models(
 
 
 # ---------------------------------------------------------------- per year
+UNIT_FILE = "c{c:02d}.json"      # a corpus resample's record: its corpus and its models, from the task that made them
+CLAIM_SECONDS = 3600             # a claim on a year's record older than this is a task that died
+
+
+def _read_json(path: Path) -> Dict[str, Any]:
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
 # The part of a year's record the Progress tab shows while the run is going.
 PROFILE_KEYS = ("models_on_disk", "vocab_size", "axis_words", "axis_var_corpus", "axis_var_seed",
                 "axis_var_replicate", "axis_se_mean", "axis_noise_share", "axis_note",
@@ -427,6 +511,12 @@ def _year_record(out_dir: Path, year: int, cell: Cell, corpora: int, seeds: int,
     except (OSError, ValueError, TypeError, KeyError):
         pass
 
+    # and what the tasks that trained the year's resamples each wrote down
+    units: Dict[int, Dict[str, Any]] = {}
+    for path in year_dir.glob("c[0-9][0-9].json"):
+        units[int(path.stem[1:])] = _read_json(path)
+    by_task = {m["model"]: m for unit in units.values() for m in unit.get("models", []) if "model" in m}
+
     def coords(p: Path) -> Tuple[int, int]:
         return int(p.stem[1:3]), int(p.stem.split("_s")[1])
 
@@ -454,7 +544,7 @@ def _year_record(out_dir: Path, year: int, cell: Cell, corpora: int, seeds: int,
     need_vectors = yard is not None or probes or sim_sets
     for p in models:
         c, s_ = coords(p)
-        fact = dict(model_facts.get(f"y{year}/{p.stem}") or earlier.get(p.stem)
+        fact = dict(model_facts.get(f"y{year}/{p.stem}") or by_task.get(p.stem) or earlier.get(p.stem)
                     or {"model": p.stem, "corpus": c, "seed": s_})
         if need_vectors or "vocab_size" not in fact:
             v = load_vectors(str(p))
@@ -472,7 +562,9 @@ def _year_record(out_dir: Path, year: int, cell: Cell, corpora: int, seeds: int,
                     coverage.setdefault(label, cov)
             del v
         facts.append(fact)
-    corpora_now = [st.as_dict() for (y, _), st in sorted(corpus_stats.items()) if y == year]
+    by_corpus = {c: unit["corpus"] for c, unit in units.items() if unit.get("corpus")}
+    by_corpus.update({c: st.as_dict() for (y, c), st in corpus_stats.items() if y == year})
+    corpora_now = [by_corpus[c] for c in sorted(by_corpus)]
     if not corpora_now:
         try:
             corpora_now = json.loads((year_dir / YEAR_FILE).read_text()).get("corpora", [])

@@ -139,7 +139,7 @@ as they arrive and stars a suggested setting.
 
 **7. Train.** Choose *Train*, name the ensemble, press *Use its suggested
 cell* (or enter your own settings), and submit. For a long study period set
-*Jobs* above 1 to spread the years over a job array.
+*Jobs* above 1 to spread the work over a job array.
 
 **8. Measure.** Choose *Measure*, pick the ensemble, the kind of measure,
 your words and (for a projection) the two sets of pole words, and submit.
@@ -369,7 +369,8 @@ separate; nothing is averaged or aligned.
 - `corpus_replicates` × `seeds_per_corpus`: the default 20 × 2 is 40 models
   a year; 40 × 2 gives a tighter error estimate.
 - `name`: the ensemble's name. A named ensemble can be resumed and split
-  over a job array (*Jobs* on the Submit tab).
+  over a job array (*Jobs* on the Submit tab): up to one job for each
+  year's corpus replicate, each training that replicate's models.
 - `temp_dir: $TMPDIR` keeps the resampled text on node-local disk.
 
 **What it writes.** Under `models/<name>/`: `train.json` (the settings and

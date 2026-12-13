@@ -258,9 +258,13 @@ in the image; tests create their own.
   cell-year (`scores/`) and per year pair (`pairs/`); `results.tsv`,
   `pairs.tsv`, `summary.*` are exports. Readers derive from the files.
 - **Job arrays.** `slurm.jobs > 1` splits `tune`, `train` or `measure` over the tasks of
-  a Slurm job array, each task in resume mode. `train` and `measure` split
-  by year: a task takes every N-th year (round-robin, `arrays.task_share`)
-  and writes only its years. `tune` splits by model (`arrays.task_chunk`:
+  a Slurm job array, each task in resume mode. `measure` splits by year: a
+  task takes every N-th year (round-robin, `arrays.task_share`) and writes
+  only its years. `train` splits by corpus resample, shared out the same
+  way: the unit is a (year, resample) corpus file and the models fitted to
+  it; each task writes a record of its units (`y<year>/c<cc>.json`), and a
+  year's `year.json` is written once, under a claim file, by whichever
+  task finds the year's models all on disk. `tune` splits by model (`arrays.task_chunk`:
   the plan cut into runs of about equal cost, one model a task at the
   limit), because a search has few years and many models; each task writes
   its own corpus files under its own spool directory, and what joins

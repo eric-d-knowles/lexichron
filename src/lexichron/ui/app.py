@@ -2290,7 +2290,7 @@ class LexichronApp(App):
             text = (f"Ensemble: {len(years)} years ({first}-{last}) x {corpora} corpus x {seeds} seed replicates "
                     f"= {per_year} models per year, {len(years) * per_year} in all; "
                     f"{at_once} at a time x {threads} threads on {cpus} CPUs")
-            text += self._array_note(years, per_year)
+            text += self._train_array_note(len(years) * corpora, seeds, cpus, threads)
         except (ValueError, TypeError) as exc:
             text = f"Ensemble: {exc}"
         widget.update(text)
@@ -2500,6 +2500,22 @@ class LexichronApp(App):
         if each * threads < cpus:
             note += (f". A job's models share all its {cpus} CPUs; {each * threads} "
                      f"({each} x {threads} threads) would do")
+        return note
+
+    def _train_array_note(self, resamples: int, seeds: int, cpus: int, threads: int) -> str:
+        """How the Submit tab's Jobs setting would split an ensemble: by corpus resample."""
+        jobs = array_size(self.stage, self._slurm_resolved())
+        if jobs <= 1:
+            return ""
+        each = -(-resamples // jobs)
+        note = (f"\nSplit over {jobs} jobs (Submit: Jobs): each takes "
+                + (f"one corpus resample and its {seeds} model{'s' if seeds != 1 else ''}" if jobs >= resamples
+                   else f"up to {each} of the {resamples} corpus resamples, {each * seeds} models"))
+        if jobs > resamples:
+            note += f"; only {resamples} of the {jobs} would have one to do"
+        if each * seeds * threads < cpus:
+            note += (f". A job's models share all its {cpus} CPUs; {each * seeds * threads} "
+                     f"({each * seeds} x {threads} threads) would do")
         return note
 
     def _array_note(self, years: List[int], models_per_year: int) -> str:

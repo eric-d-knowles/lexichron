@@ -858,7 +858,8 @@ def test_train_form_summary_tuned_cell_and_inspect(tmp_path):
             assert app.query_one("#inspect-ensemble").display and not app.query_one("#inspect-generic").display
             summary = str(app.query_one("#train-summary", Static).content)
             assert "2 years (1990-1991) x 2 corpus x 2 seed replicates = 4 models per year, 8 in all" in summary
-            assert "8 at a time x 4 threads on 32 CPUs" in summary and "Split over 2 jobs" in summary
+            assert "8 at a time x 4 threads on 32 CPUs" in summary and "Split over 2 jobs" in summary \
+                and "up to 2 of the 4 corpus resamples, 4 models" in summary
             # the tuned cell lands in the form
             assert app.query_one("#f-train-vector_size", Input).value == "100"
             app._tuned_cell_pressed()

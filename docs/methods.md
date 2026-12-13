@@ -309,9 +309,14 @@ resamples of the year's corpus, each fitted with `seeds_per_corpus` seeds.
 - **Scale.** The default 20 × 2 is 40 models a year; 40 × 2 for a tight
   error estimate. Fifty years of 80 eight-minute models is about 140
   node-hours, so a run spans jobs: `mode: resume` trains only the models
-  not on disk, and *Jobs* on the Submit tab splits the years over a job
-  array exactly as for `tune` (round-robin, each task its own years, the
-  per-year records written by the task that trained the year). Corpus
+  not on disk, and *Jobs* on the Submit tab splits the ensemble over a
+  job array. The unit of the split is a year's corpus resample with the
+  models fitted to it, shared out round-robin over every year's, so 120
+  years of 20 resamples can use 2,400 small jobs, each writing one corpus
+  file and training its seeds' models. Each task writes a record of its
+  resamples (`y<year>/c<cc>.json`: the corpus's counts and the models'
+  facts), and a year's `year.json`, which reads all the year's models, is
+  written once by whichever task finds them all on disk. Corpus
   resamples are written ahead of training by `corpus_writers` processes
   and deleted as their models finish; `temp_dir: $TMPDIR` keeps them on
   node-local disk.

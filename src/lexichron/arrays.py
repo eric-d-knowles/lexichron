@@ -1,12 +1,17 @@
 """Splitting a stage's work over the tasks of a Slurm job array.
 
-``train`` and ``measure`` work year by year: a run too long for one job is
-split by year over the tasks of a job array. Task *i* of *N* takes every
-N-th year, counting from the i-th (round-robin, ``task_share``), so each
-task gets an even mix of the early, small corpora and the late, large ones
-and the tasks finish together. Each task is an ordinary run of the stage
-on its years, writing into the same output directory; what belongs to a
-year is written by the one task that has it.
+``measure`` works year by year: a run too long for one job is split by
+year over the tasks of a job array. Task *i* of *N* takes every N-th year,
+counting from the i-th (round-robin, ``task_share``), so each task gets an
+even mix of the early, small corpora and the late, large ones and the
+tasks finish together. Each task is an ordinary run of the stage on its
+years, writing into the same output directory.
+
+``train`` is split the same way one level down: its unit is a year's
+corpus resample with the models fitted to it, so the list shared out
+round-robin is every year's resamples in year order. Each resample has a
+corpus file of its own, so nothing is written twice, and a year's record
+is written by whichever task finds all the year's models on disk.
 
 ``tune`` trains many models on few years, so its array is split by model
 (``task_chunk``): the search's models, in year order, are cut into as many
