@@ -20,8 +20,9 @@ alone and is written with the tag, so the adjective has a token of its own
 while every other *kind* is still ``kind``. The capitalization rule is
 applied to the word; the tag is always written as the corpus writes it.
 
-Case is folded as the kernel folds it (``bytes.lower``), so a list and the
-tokens it is matched against always agree.
+Case is folded as the kernel folds it (A-Z, or every letter with
+``every_letter``), so a list and the tokens it is matched against always
+agree.
 """
 from __future__ import annotations
 
@@ -91,11 +92,15 @@ def sequence_tokens(entries: Optional[Iterable]) -> List[str]:
     return out
 
 
-def _folds(text: bytes, lowercase: bool) -> bool:
-    return lowercase and text == text.lower()
+def _lower(text: bytes, every_letter: bool) -> bytes:
+    return text.decode("utf-8").lower().encode("utf-8") if every_letter else text.lower()
 
 
-def sequence_tables(entries: Optional[Iterable], lowercase: bool):
+def _folds(text: bytes, lowercase: bool, every_letter: bool) -> bool:
+    return lowercase and text == _lower(text, every_letter)
+
+
+def sequence_tables(entries: Optional[Iterable], lowercase: bool, every_letter: bool = False):
     """``(exact, folded, firsts, max_words)`` for the kernel, or None when
     there are no entries: ``exact`` maps a run of words as written (joined
     by single spaces, UTF-8) to its token; ``folded`` the same for the
@@ -109,15 +114,15 @@ def sequence_tables(entries: Optional[Iterable], lowercase: bool):
     for entry in clean_entries(entries):
         words, target = parse_sequence(entry)
         run = " ".join(words).encode("utf-8")
-        (folded if _folds(run, lowercase) else exact)[run] = target.encode("utf-8")
-        firsts.add(words[0].encode("utf-8").lower())
+        (folded if _folds(run, lowercase, every_letter) else exact)[run] = target.encode("utf-8")
+        firsts.add(_lower(words[0].encode("utf-8"), every_letter))
         longest = max(longest, len(words))
     if not exact and not folded:
         return None
     return exact, (folded or None), firsts, longest
 
 
-def keep_tables(entries: Optional[Iterable], lowercase: bool, made: Iterable[str] = ()):
+def keep_tables(entries: Optional[Iterable], lowercase: bool, made: Iterable[str] = (), every_letter: bool = False):
     """``(exact, folded)`` sets of UTF-8 bytes for the kernel, or ``(None,
     None)`` for no entries. ``exact`` holds every entry, and the tokens
     ``made`` by combining (they are kept as made); ``folded`` the lowercase
@@ -133,13 +138,13 @@ def keep_tables(entries: Optional[Iterable], lowercase: bool, made: Iterable[str
                              f"To make one token of several words, list them in combine")
         word = entry.encode("utf-8")
         exact.add(word)
-        if _folds(word, lowercase):
+        if _folds(word, lowercase, every_letter):
             folded.add(word)
     exact.update(str(t).encode("utf-8") for t in made)
     return (exact or None), (folded or None)
 
 
-def keep_tagged_tables(entries: Optional[Iterable], lowercase: bool):
+def keep_tagged_tables(entries: Optional[Iterable], lowercase: bool, every_letter: bool = False):
     """``(tagged, folded)`` sets of UTF-8 bytes for the kernel, or ``(None,
     None)`` when no entry names a part of speech. ``tagged`` holds every
     such entry (``kind_ADJ``); ``folded`` those whose word is lowercase, in
@@ -149,6 +154,6 @@ def keep_tagged_tables(entries: Optional[Iterable], lowercase: bool):
     for entry in tagged_entries(entries):
         token = entry.encode("utf-8")
         tagged.add(token)
-        if _folds(split_tag(entry)[0].encode("utf-8"), lowercase):
+        if _folds(split_tag(entry)[0].encode("utf-8"), lowercase, every_letter):
             folded.add(token)
     return (tagged or None), (folded or None)

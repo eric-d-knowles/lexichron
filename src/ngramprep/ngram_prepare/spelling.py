@@ -1,4 +1,5 @@
-"""Letters a language's text prints in two ways, written one way.
+"""What is particular to how a language's text is spelled: letters printed in
+two ways, and capitals outside A-Z.
 
 French prints one word as *sœur* or *soeur*: the ligature is the correct
 spelling, and plain letters are common in print and in scanned text. Left
@@ -11,12 +12,16 @@ lists it is matched against.
 The other direction is not safe (*moelle*, *coefficient* have no ligature),
 and the rule is a language's own: *æ* is a letter in Danish, and German *ß*
 is not always *ss*. A language not listed is left as it is.
+
+Lowercasing folds A-Z. French begins many ordinary words with an accented
+capital (*État*, *École*, *Éducation*), which would stay apart from the
+same word in small letters, so in French every capital is folded.
 """
 from __future__ import annotations
 
 from typing import Callable, Dict, Iterable, List, Tuple
 
-__all__ = ["RESPELLINGS", "respellings", "respell", "respell_entries", "bytes_respeller"]
+__all__ = ["LOWER_EVERY_LETTER", "RESPELLINGS", "respellings", "respell", "respell_entries", "bytes_respeller"]
 
 Pairs = Tuple[Tuple[str, str], ...]
 
@@ -25,6 +30,10 @@ Pairs = Tuple[Tuple[str, str], ...]
 RESPELLINGS: Dict[str, Pairs] = {
     "fr": (("œ", "oe"), ("Œ", "Oe"), ("æ", "ae"), ("Æ", "Ae")),
 }
+
+
+# spaCy codes of the languages in which lowercasing folds accented capitals too.
+LOWER_EVERY_LETTER = ("fr",)
 
 
 def respellings(language: str) -> Pairs:

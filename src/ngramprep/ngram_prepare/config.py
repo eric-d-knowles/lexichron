@@ -14,6 +14,7 @@ class PrepareConfig:
     respell: Tuple[Tuple[str, str], ...] = ()    # letters written another way first (see spelling.py)
     combine: Tuple[str, ...] = ()            # word sequences that become one token (see sequences.py)
     lowercase: bool = True
+    lower_every_letter: bool = False         # with lowercase: accented capitals too, not A-Z alone (see spelling.py)
     lemmatize: bool = True
     lemma_gen: Any = None                    # the lemmatizer, when lemmatize is on
     bin_size: int = 1                        # years per bin (1: each year on its own)

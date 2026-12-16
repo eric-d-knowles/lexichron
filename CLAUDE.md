@@ -260,7 +260,8 @@ in the image; tests create their own.
   lemmatizer is never run: with a coarse tag alone it strips suffixes from
   words it should leave (business -> busines). French œ/æ are written oe/ae
   before anything else (`spelling.py`), as its tables hold only that
-  spelling; it is the language's behaviour, not a setting.
+  spelling, and accented capitals are lowercased (elsewhere A-Z alone);
+  both are the language's behaviour, not settings.
 - **Scores are files.** A tuning search keeps one JSON file per scored
   cell-year (`scores/`) and per year pair (`pairs/`); `results.tsv`,
   `pairs.tsv`, `summary.*` are exports. Readers derive from the files.

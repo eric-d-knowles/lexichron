@@ -3,8 +3,9 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
-- **Before 0.17.9**, a French corpus was prepared without tag-based lemmas,
-  with œ as printed, and with inflected words written as `['femme']`, which
+- **Before 0.17.10**, a French corpus was prepared with accented capitals left
+  as they are (*État* apart from *état*) and, before 0.17.9, without
+  tag-based lemmas, with œ as printed, and with inflected words written as `['femme']`, which
   the letters-only rule then dropped. Prepare its 1-grams again, then its
   n-grams, and what is made from them. Other languages are unaffected.
 - **Before 0.17**, the Prepare stage was called Filter and worked

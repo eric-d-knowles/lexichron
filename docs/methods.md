@@ -38,7 +38,7 @@ not been checked for this use.
 
 In French the tag is what brings most feminine adjectives to the masculine
 form that stands for the word (*agressive*, *active* → *agressif*, *actif*;
-*déterminée* the adjective is *déterminé*, not *déterminer*). Two things are
+*déterminée* the adjective is *déterminé*, not *déterminer*). Three things are
 particular to French:
 
 - **œ is written oe, and æ ae,** in every token and in the entries of `keep`
@@ -46,6 +46,8 @@ particular to French:
   word printed two ways, and spaCy's French tables hold only the plain
   spelling. The models hold *soeur*, so the Measure stage's word lists must
   say *soeur*. No other language's letters are changed.
+- **Accented capitals are lowercased too** (*État* → *état*). In other
+  languages lowercasing folds A-Z alone.
 - **One entry of spaCy's tables is corrected:** they give *madame* the lemma
   *monsieur*; here it stays *madame*.
 
@@ -150,7 +152,7 @@ are held to the database: a token is kept if, after its own transforms, it
 is in it. The two must be transformed alike, or tokens they treat
 differently would silently be dropped: the vocabulary records whether its
 tokens were lowercased and lemmatized, how lemmas were made and, in French,
-how œ is written, and a run
+how œ and accented capitals are written, and a run
 whose settings differ is refused.
 
 ## Counts after preparing

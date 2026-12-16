@@ -103,10 +103,20 @@ cdef bytes _encode_token(str s, bint ascii_only):
         return s.encode("utf-8", "surrogatepass")
 
 
+@cython.cfunc
+@cython.inline
+cdef bytes _lower(bytes b, bint every_letter):
+    """Lowercase A-Z or, with ``every_letter``, accented and other capitals
+    too (É -> é). Text with neither is spared the decoding."""
+    if every_letter and not b.isascii():
+        return b.decode("utf-8", "surrogatepass").lower().encode("utf-8", "surrogatepass")
+    return b.lower()
+
+
 # ======================== combining word sequences ========================
 
 cdef bytes _combine(bytes ngram, dict exact, dict folded, set firsts, int max_words,
-                    unsigned long long[::1] stats):
+                    unsigned long long[::1] stats, bint every_letter=False):
     """Replace every listed run of words in ``ngram`` by its one token.
 
     Tokens are split on single spaces and a token's word is what precedes
@@ -132,7 +142,7 @@ cdef bytes _combine(bytes ngram, dict exact, dict folded, set firsts, int max_wo
         u = tok.rfind(b"_")
         word = tok[:u] if (u > 0 and tok[u + 1:] in TAGS_VALID_G) else tok
         words.append(word)
-        word = word.lower()
+        word = _lower(word, every_letter)
         lowered.append(word)
         if word in firsts:
             candidate = True
@@ -194,7 +204,8 @@ cpdef bytes process_tokens(
     dict seq_exact = None,
     dict seq_folded = None,
     set seq_firsts = None,
-    int seq_max_words = 2
+    int seq_max_words = 2,
+    bint opt_lower_every_letter = False
 ):
     """
     One n-gram through the Prepare stage, bytes in and bytes out:
@@ -230,6 +241,8 @@ cpdef bytes process_tokens(
         stopword rules are not applied.
     seq_exact, seq_folded, seq_firsts, seq_max_words: the word sequences to
         combine (see _combine); None for none.
+    opt_lower_every_letter: wherever case is folded, fold every letter that
+        has a lowercase form and not A-Z alone (see spelling.py).
     stats: optional array of STAT_SLOTS unsigned 64-bit counters (see STAT_*)
         that this call adds to: what became of each token and the n-gram.
     """
@@ -237,7 +250,7 @@ cpdef bytes process_tokens(
     if do_stats:
         stats[STAT_NGRAMS] += 1
     if seq_firsts is not None:
-        ngram = _combine(ngram, seq_exact, seq_folded, seq_firsts, seq_max_words, stats)
+        ngram = _combine(ngram, seq_exact, seq_folded, seq_firsts, seq_max_words, stats, opt_lower_every_letter)
     cdef Py_ssize_t N = ngram.__len__()
     if N == 0:
         if do_stats:
@@ -319,18 +332,18 @@ cpdef bytes process_tokens(
         if do_keep_tagged and has_tag and tok_b in keep_tagged:
             kept = True
             normalized_token = tok_b
-        elif do_keep_tagged_folded and has_tag and (base_b.lower() + b"_" + tag_b) in keep_tagged_folded:
+        elif do_keep_tagged_folded and has_tag and (_lower(base_b, opt_lower_every_letter) + b"_" + tag_b) in keep_tagged_folded:
             kept = True
-            normalized_token = base_b.lower() + b"_" + tag_b
+            normalized_token = _lower(base_b, opt_lower_every_letter) + b"_" + tag_b
         elif do_keep and base_b in keep_exact:
             kept = True
             normalized_token = base_b
-        elif do_keep_folded and base_b.lower() in keep_folded:
+        elif do_keep_folded and _lower(base_b, opt_lower_every_letter) in keep_folded:
             kept = True
-            normalized_token = base_b.lower()
+            normalized_token = _lower(base_b, opt_lower_every_letter)
         else:
             if do_lower:
-                base_b = base_b.lower()
+                base_b = _lower(base_b, opt_lower_every_letter)
             if do_lemmas:
                 tok_s = _decode_token(base_b)
                 # The token's own tag, or None for a token without one: the
@@ -341,7 +354,7 @@ cpdef bytes process_tokens(
                 # truer/truest -> "TRUE", falser/falsest -> "FALSE"): lowercase
                 # the lemma too, so one word stays one type
                 if do_lower:
-                    normalized_token = normalized_token.lower()
+                    normalized_token = _lower(normalized_token, opt_lower_every_letter)
             else:
                 normalized_token = base_b
             # an entry reached by the ordinary transform (boys -> boy, with boy

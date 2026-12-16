@@ -39,7 +39,7 @@ def text_language_for(repo_corpus_id: str) -> str:
 
 
 def _vocabulary_made_alike(vocabulary_db, made: dict, lowercase: bool, lemmatize: bool, lemmas: Optional[str],
-                           untagged_source: bool, respell=()) -> None:
+                           untagged_source: bool, respell=(), every_letter: bool = False) -> None:
     """Refuse a vocabulary whose tokens were transformed another way.
 
     A vocabulary holds tokens as its own run wrote them, and a token of a
@@ -53,6 +53,10 @@ def _vocabulary_made_alike(vocabulary_db, made: dict, lowercase: bool, lemmatize
         raise ValueError(f"The vocabulary {vocabulary_db} was made differently: its tokens do not spell letters such "
                          f"as œ the way this run would (French writes oe). Prepare the 1-grams again, with the same "
                          f"text_language as this run.")
+    if bool(theirs.get("lower_every_letter")) != bool(every_letter and lowercase) and theirs.get("lowercase") == bool(lowercase):
+        raise ValueError(f"The vocabulary {vocabulary_db} was made differently: it does not lowercase accented "
+                         f"capitals the way this run would (French makes État état). Prepare the 1-grams again, with "
+                         f"the same text_language as this run.")
     ours = {"lowercase": bool(lowercase), "lemmatize": bool(lemmatize), "lemmas": lemmas}
     differ = [k for k in ours if theirs.get(k) != ours[k]]
     if not differ:
@@ -244,7 +248,7 @@ def prepare_ngrams(
     from ngramprep.ngram_prepare import vocabulary as vocab
     from ngramprep.ngram_prepare.pipeline import LEMMAS_BY_TAG, LEMMAS_LOOKUP
     from ngramprep.ngram_prepare.sequences import clean_entries, keep_tables, parse_sequence, tagged_entries
-    from ngramprep.ngram_prepare.spelling import respell_entries, respellings
+    from ngramprep.ngram_prepare.spelling import LOWER_EVERY_LETTER, respell_entries, respellings
     from ngramprep.rangemap.engine import INPUTS_KEY
     from ngramprep.utilities.lists import with_list_file
 
@@ -280,7 +284,7 @@ def prepare_ngrams(
         print(f"Treatment:    {layout.treatment} ({layout.dir})")
 
     # ---- the two lists, spelled as the language's tokens will be
-    respell = respellings(lang)
+    respell, every_letter = respellings(lang), lang in LOWER_EVERY_LETTER
     combine = respell_entries(clean_entries(with_list_file(combine, combine_file, "combine_file")), respell)
     keep = respell_entries(clean_entries(with_list_file(keep, keep_file, "keep_file")), respell)
     if combine:
@@ -330,7 +334,7 @@ def prepare_ngrams(
                     f"{chosen}. {hint}, or set no_vocabulary to prepare them with the rules alone.")
             words = vocab.database_vocabulary(chosen)
             made = _database_inputs(chosen, INPUTS_KEY)
-            _vocabulary_made_alike(chosen, made, lowercase, lemmatize, lemmas, untagged, respell)
+            _vocabulary_made_alike(chosen, made, lowercase, lemmatize, lemmas, untagged, respell, every_letter)
             theirs = list(made.get("keep") or [])
             if keep and sorted(keep) != sorted(theirs):
                 raise ValueError(
@@ -365,7 +369,8 @@ def prepare_ngrams(
         print(f"Combined:     {', '.join(combine)}")
 
     config = PrepareConfig(
-        respell=respell, combine=tuple(combine), lowercase=bool(lowercase), lemmatize=bool(lemmatize), lemma_gen=lemma_gen,
+        respell=respell, combine=tuple(combine), lowercase=bool(lowercase), lower_every_letter=every_letter,
+        lemmatize=bool(lemmatize), lemma_gen=lemma_gen,
         bin_size=int(bin_size), keep=tuple(keep),
         alpha_only=bool(alpha_only), ascii_alpha_only=bool(ascii_only), min_len=int(min_len), stop_set=stop_set,
         vocabulary=words, min_context_tokens=int(min_context_tokens),

@@ -22,11 +22,12 @@ def build_processor(cfg: PrepareConfig) -> Callable[[bytes], Optional[bytes]]:
     dropped). ``processor.stats_dict()`` gives what became of every token
     and n-gram it has seen."""
     stop_set = frozenset(w.encode("utf-8") for w in cfg.stop_set) if cfg.stop_set is not None else None
-    tables = sequence_tables(cfg.combine, cfg.lowercase)
+    tables = sequence_tables(cfg.combine, cfg.lowercase, cfg.lower_every_letter)
     seq_exact, seq_folded, seq_firsts, seq_max_words = tables if tables else (None, None, None, 2)
     # the tokens combining makes are kept as made
-    keep_exact, keep_folded = keep_tables(cfg.keep, cfg.lowercase, made=sequence_tokens(cfg.combine))
-    keep_tagged, keep_tagged_folded = keep_tagged_tables(cfg.keep, cfg.lowercase)
+    keep_exact, keep_folded = keep_tables(cfg.keep, cfg.lowercase, made=sequence_tokens(cfg.combine),
+                                          every_letter=cfg.lower_every_letter)
+    keep_tagged, keep_tagged_folded = keep_tagged_tables(cfg.keep, cfg.lowercase, cfg.lower_every_letter)
     # before anything else, so that combining, the lists and the lemmatizer all
     # see one spelling; the lists in cfg are already written that way
     respelled = bytes_respeller(cfg.respell) if cfg.respell else bytes
@@ -43,6 +44,7 @@ def build_processor(cfg: PrepareConfig) -> Callable[[bytes], Optional[bytes]]:
             keep_exact=keep_exact, keep_folded=keep_folded, keep_tagged=keep_tagged,
             keep_tagged_folded=keep_tagged_folded, outbuf=outbuf, stats=stats,
             seq_exact=seq_exact, seq_folded=seq_folded, seq_firsts=seq_firsts, seq_max_words=seq_max_words,
+            opt_lower_every_letter=cfg.lower_every_letter,
         )
         return out or None
 
