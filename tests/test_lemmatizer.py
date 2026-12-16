@@ -124,3 +124,38 @@ def test_cached_lemmatizer_survives_pickling_with_its_setting():
     lem = pickle.loads(pickle.dumps(CachedSpacyLemmatizer(language="en", use_tags=False)))
     assert lem._use_tags is False and lem._initialized is False
     assert pickle.loads(pickle.dumps(CachedSpacyLemmatizer(language="en")))._use_tags is True
+
+
+# ---- against the French model -------------------------------------------------
+
+def test_a_lookup_entry_may_be_a_list():
+    """spaCy's French table maps a form to a list of one lemma."""
+    lem = _made({"femmes": ["femme"], "vide": []}, {})
+    assert lem.lookup("femmes") == "femme" and lem.lemmatize("femmes", "NOUN") == "femme"
+    assert lem.lookup("vide") == "vide" and lem.lookup("femme") == "femme"
+
+
+@pytest.fixture(scope="module")
+def french():
+    spacy = pytest.importorskip("spacy")
+    if not spacy.util.is_package("fr_core_news_sm"):
+        pytest.skip("no French model")
+    return CachedSpacyLemmatizer(language="fr")
+
+
+def test_french_lemmas_are_words(french):
+    for word, tag, lemma in (("femmes", "NOUN", "femme"), ("amicaux", "ADJ", "amical"), ("les", "DET", "le"),
+                             ("soeurs", "NOUN", "soeur"), ("yeux", "NOUN", "oeil")):
+        assert french.lemmatize(word, tag) == lemma, word
+
+
+def test_french_tags_bring_feminine_adjectives_to_their_lemma(french):
+    for word, lemma in (("agressive", "agressif"), ("active", "actif"), ("criminelle", "criminel"),
+                        ("froides", "froid"), ("déterminée", "déterminé")):
+        assert french.lemmatize(word, "ADJ") == lemma, word
+    assert french.lemmatize("déterminée", "VERB") == "déterminer"
+
+
+def test_madame_is_not_a_form_of_monsieur(french):
+    assert french.lemmatize("madame", "NOUN") == "madame" and french.lemmatize("mesdames", "NOUN") == "madame"
+    assert french.lemmatize("messieurs", "NOUN") == "monsieur"

@@ -18,7 +18,7 @@ __all__ = ["prepare_ngrams", "text_language_for", "source_is_untagged", "verifie
 
 # Languages in which a token's tag is used for its lemma (see
 # ngramprep.ngram_prepare.lemmatizer.SpacyLemmatizer.TAG_LANGUAGES).
-TAG_LEMMA_LANGUAGES = ("en",)
+TAG_LEMMA_LANGUAGES = ("en", "fr")
 
 # Google Books corpus id -> spaCy language code (stopwords and lemmatizer).
 _CORPUS_LANGUAGE = {
@@ -39,7 +39,7 @@ def text_language_for(repo_corpus_id: str) -> str:
 
 
 def _vocabulary_made_alike(vocabulary_db, made: dict, lowercase: bool, lemmatize: bool, lemmas: Optional[str],
-                           untagged_source: bool) -> None:
+                           untagged_source: bool, respell=()) -> None:
     """Refuse a vocabulary whose tokens were transformed another way.
 
     A vocabulary holds tokens as its own run wrote them, and a token of a
@@ -49,6 +49,10 @@ def _vocabulary_made_alike(vocabulary_db, made: dict, lowercase: bool, lemmatize
     one way and held to a vocabulary made the other would lose every token
     the two treat differently, without a word."""
     theirs = made.get("transform") or {}
+    if [list(pair) for pair in theirs.get("respell") or []] != [list(pair) for pair in respell]:
+        raise ValueError(f"The vocabulary {vocabulary_db} was made differently: its tokens do not spell letters such "
+                         f"as œ the way this run would (French writes oe). Prepare the 1-grams again, with the same "
+                         f"text_language as this run.")
     ours = {"lowercase": bool(lowercase), "lemmatize": bool(lemmatize), "lemmas": lemmas}
     differ = [k for k in ours if theirs.get(k) != ours[k]]
     if not differ:
@@ -136,7 +140,7 @@ def prepare_ngrams(
         lemmatize: Reduce tokens to their lemma (women -> woman) using spaCy's
             lookup tables for text_language.
         lemmatize_by_tag: Use a token's part-of-speech tag when lemmatizing
-            (English, tagged n-grams). The lookup table has one lemma per
+            (English and French, tagged n-grams). The lookup table has one lemma per
             spelling, so the noun "building" and the verb both become
             "build". With this on, a tagged noun, verb, adjective or adverb
             gets the lemma spaCy's tables give for that part of speech
@@ -240,6 +244,7 @@ def prepare_ngrams(
     from ngramprep.ngram_prepare import vocabulary as vocab
     from ngramprep.ngram_prepare.pipeline import LEMMAS_BY_TAG, LEMMAS_LOOKUP
     from ngramprep.ngram_prepare.sequences import clean_entries, keep_tables, parse_sequence, tagged_entries
+    from ngramprep.ngram_prepare.spelling import respell_entries, respellings
     from ngramprep.rangemap.engine import INPUTS_KEY
     from ngramprep.utilities.lists import with_list_file
 
@@ -274,9 +279,10 @@ def prepare_ngrams(
     if layout.treatment:
         print(f"Treatment:    {layout.treatment} ({layout.dir})")
 
-    # ---- the two lists
-    combine = clean_entries(with_list_file(combine, combine_file, "combine_file"))
-    keep = clean_entries(with_list_file(keep, keep_file, "keep_file"))
+    # ---- the two lists, spelled as the language's tokens will be
+    respell = respellings(lang)
+    combine = respell_entries(clean_entries(with_list_file(combine, combine_file, "combine_file")), respell)
+    keep = respell_entries(clean_entries(with_list_file(keep, keep_file, "keep_file")), respell)
     if combine:
         if single:
             raise ValueError(f"combine cannot apply to {what}: each record holds one token, so no sequence ever "
@@ -304,6 +310,9 @@ def prepare_ngrams(
         chosen = Path(vocabulary) if vocabulary else layout.vocabulary_db
         if vocabulary and chosen.is_file():
             words = vocab.word_list(chosen)
+            if respell:
+                words = frozenset(w.encode("utf-8") for w in
+                                  respell_entries((w.decode("utf-8") for w in words), respell))
             print(f"Vocabulary:   {chosen} ({len(words):,} tokens, from your file)")
         else:
             if not chosen.exists():
@@ -321,7 +330,7 @@ def prepare_ngrams(
                     f"{chosen}. {hint}, or set no_vocabulary to prepare them with the rules alone.")
             words = vocab.database_vocabulary(chosen)
             made = _database_inputs(chosen, INPUTS_KEY)
-            _vocabulary_made_alike(chosen, made, lowercase, lemmatize, lemmas, untagged)
+            _vocabulary_made_alike(chosen, made, lowercase, lemmatize, lemmas, untagged, respell)
             theirs = list(made.get("keep") or [])
             if keep and sorted(keep) != sorted(theirs):
                 raise ValueError(
@@ -343,18 +352,20 @@ def prepare_ngrams(
     stop_set = None
     if drop_stopwords and words is None:
         from ngramprep.ngram_prepare.stopwords import load_stopwords
-        stop_set = frozenset(load_stopwords(lang)[0])
+        stop_set = frozenset(respell_entries(load_stopwords(lang)[0], respell))
     lemma_gen = None
     if lemmatize:
         from ngramprep.ngram_prepare.lemmatizer import CachedSpacyLemmatizer
         lemma_gen = CachedSpacyLemmatizer(language=lang, use_tags=by_tag)
         print(f"Lemmas:       {'by part-of-speech tag where the tables vouch for it, else the lookup table' if by_tag else 'lookup table'}"
               + (" (the source holds untagged n-grams, so there are no tags to use)" if untagged else ""))
+    if respell:
+        print(f"Spelling:     {', '.join(f'{a} as {b}' for a, b in respell)}")
     if combine:
         print(f"Combined:     {', '.join(combine)}")
 
     config = PrepareConfig(
-        combine=tuple(combine), lowercase=bool(lowercase), lemmatize=bool(lemmatize), lemma_gen=lemma_gen,
+        respell=respell, combine=tuple(combine), lowercase=bool(lowercase), lemmatize=bool(lemmatize), lemma_gen=lemma_gen,
         bin_size=int(bin_size), keep=tuple(keep),
         alpha_only=bool(alpha_only), ascii_alpha_only=bool(ascii_only), min_len=int(min_len), stop_set=stop_set,
         vocabulary=words, min_context_tokens=int(min_context_tokens),

@@ -254,9 +254,13 @@ in the image; tests create their own.
   table has one lemma per spelling; `ngram_prepare/lemmatizer.py` lets a
   token's Google tag override it only when an irregular form is listed for
   that part of speech, or the lookup's lemma is not a base form that part
-  of speech has (English; nouns, verbs, adjectives, adverbs). spaCy's rule
+  of speech has (English and French; nouns, verbs, adjectives, adverbs;
+  another language joins `TAG_LANGUAGES` once its tables are checked on
+  real data). spaCy's rule
   lemmatizer is never run: with a coarse tag alone it strips suffixes from
-  words it should leave (business -> busines).
+  words it should leave (business -> busines). French œ/æ are written oe/ae
+  before anything else (`spelling.py`), as its tables hold only that
+  spelling; it is the language's behaviour, not a setting.
 - **Scores are files.** A tuning search keeps one JSON file per scored
   cell-year (`scores/`) and per year pair (`pairs/`); `results.tsv`,
   `pairs.tsv`, `summary.*` are exports. Readers derive from the files.

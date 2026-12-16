@@ -57,7 +57,7 @@ class SpacyLemmatizer:
     So the tag changes an answer only when the lookup's answer is not a
     legitimate lemma for the token's part of speech, or an irregular form
     says otherwise. Tags are used for nouns, verbs, adjectives and adverbs,
-    in English (``TAG_LANGUAGES``); for other languages, and with
+    in English and French (``TAG_LANGUAGES``); for other languages, and with
     ``use_tags=False``, this is the lookup alone.
 
     Usage:
@@ -71,7 +71,10 @@ class SpacyLemmatizer:
     # Languages whose rule tables have been checked against real data for
     # this use. Other models may carry tables of the same names with other
     # conventions; until they are checked, their tokens get the lookup alone.
-    TAG_LANGUAGES = ("en",)
+    TAG_LANGUAGES = ("en", "fr")
+    # Irregular forms the tables have wrong, by language and part of speech.
+    # French lists madame as a form of monsieur, which would make one word of two.
+    CORRECTIONS = {"fr": {"noun": {"madame": "madame"}}}
 
     def __init__(self, language=None, model=None, use_tags=True):
         """
@@ -135,6 +138,7 @@ class SpacyLemmatizer:
             if not base_forms:
                 continue
             irregular = {str(word): str(forms[0]) for word, forms in (exc.get(pos) or {}).items() if forms}
+            irregular.update(self.CORRECTIONS.get(self.nlp.lang, {}).get(pos, {}))
             tables[pos] = (irregular, set(map(str, base_forms)),
                            [(str(old), str(new)) for old, new in (rules.get(pos) or [])])
         return tables
@@ -142,8 +146,13 @@ class SpacyLemmatizer:
     def lookup(self, word: str) -> str:
         """The lookup table's lemma for this spelling: one answer whatever the
         part of speech, and the word itself when the table does not list it
-        (no suffix is ever stripped from an unknown word)."""
-        return str(self._lookup_table.get(word, word))
+        (no suffix is ever stripped from an unknown word). spaCy allows an
+        entry to be one lemma or a list of them, and its French table holds
+        lists: the first is taken, as spaCy takes it."""
+        lemma = self._lookup_table.get(word, word)
+        if not isinstance(lemma, str):
+            lemma = lemma[0] if lemma else word
+        return str(lemma)
 
     def tag_lemmas(self, word: str, pos) -> tuple:
         """``(irregular, others)`` for the word as this part of speech: the

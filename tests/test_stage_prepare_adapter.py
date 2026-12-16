@@ -209,7 +209,8 @@ def test_a_run_records_how_it_made_its_lemmas(rocks, tmp_path, monkeypatch):
 
     monkeypatch.setattr(sw, "load_stopwords", lambda lang: ({"the", "of"}, lang))
     monkeypatch.setattr(lm, "CachedSpacyLemmatizer", Lemmatizer)
-    for corpus, setting, expected in (("eng", True, LEMMAS_BY_TAG), ("eng", False, LEMMAS_LOOKUP), ("ger", True, LEMMAS_LOOKUP)):
+    for corpus, setting, expected in (("eng", True, LEMMAS_BY_TAG), ("eng", False, LEMMAS_LOOKUP), ("ger", True, LEMMAS_LOOKUP),
+                                      ("fre", True, LEMMAS_BY_TAG)):
         stub = tmp_path / f"{corpus}-{setting}"
         paths = derive_paths(str(stub), 1, "20200217", corpus)
         db = fake_rocks.open(str(paths["src_db"]), mode="rw", create_if_missing=True)
@@ -221,7 +222,7 @@ def test_a_run_records_how_it_made_its_lemmas(rocks, tmp_path, monkeypatch):
         stage.prepare_ngrams(1, "20200217", corpus, str(stub), workers=2, mode="restart", spool_dir=str(tmp_path),
                             lemmatize_by_tag=setting, progress_path=str(progress))
         assert json.loads(progress.read_text())["inputs"]["lemmas"] == expected, (corpus, setting)
-    assert made == [("en", True), ("en", False), ("de", False)]      # tags are used in English only
+    assert made == [("en", True), ("en", False), ("de", False), ("fr", True)]      # tags are used in English and French
 
 
 def test_untagged_ngrams_are_recorded_as_lookup_lemmas(rocks, tmp_path, monkeypatch):

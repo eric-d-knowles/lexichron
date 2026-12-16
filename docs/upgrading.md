@@ -3,6 +3,10 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
+- **Before 0.17.9**, a French corpus was prepared without tag-based lemmas,
+  with œ as printed, and with inflected words written as `['femme']`, which
+  the letters-only rule then dropped. Prepare its 1-grams again, then its
+  n-grams, and what is made from them. Other languages are unaffected.
 - **Before 0.17**, the Prepare stage was called Filter and worked
   differently: word sequences were combined at Acquire, there were two
   always-keep lists, and the vocabulary was a file. Nothing made by an

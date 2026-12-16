@@ -80,8 +80,8 @@ out that way.
 **Transform** is what happens to every token, in this order. Listed word
 sequences are joined into one token (`combine`; longer n-grams only). The
 token is lowercased and lemmatized (*women* → *woman*, with spaCy's tables
-for the corpus's language, and for English with the token's tag where there
-is one: see [methods.md](methods.md#lemmas-and-part-of-speech)). Years can
+for the corpus's language, and for English and French with the token's tag
+where there is one; French œ is first written oe: see [methods.md](methods.md#lemmas-and-part-of-speech)). Years can
 be binned (`bin_size`).
 
 **Exclude** is what is dropped. Stopwords, tokens that are not purely

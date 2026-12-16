@@ -17,7 +17,7 @@ design gives a standard error, and what `measure` computes.
 
 ## Lemmas and part of speech
 
-`lemmatize_by_tag`, on by default; English.
+`lemmatize_by_tag`, on by default; English and French.
 spaCy's lookup table gives one lemma per spelling: *building* becomes *build*
 whether it is a noun or a verb. Google's tagged n-grams say which it is, and
 the Prepare stage uses the tag where spaCy's tables vouch for the answer. For a
@@ -33,7 +33,24 @@ noun, verb, adjective or adverb:
 
 Nothing is ever stripped from an unknown word (spaCy's rule lemmatizer, given
 only a coarse tag, turns *business* into *busines*). Untagged n-grams
-always get the lookup alone.
+always get the lookup alone, and so do the other languages, whose tables have
+not been checked for this use.
+
+In French the tag is what brings most feminine adjectives to the masculine
+form that stands for the word (*agressive*, *active* → *agressif*, *actif*;
+*déterminée* the adjective is *déterminé*, not *déterminer*). Two things are
+particular to French:
+
+- **œ is written oe, and æ ae,** in every token and in the entries of `keep`
+  and `combine`, before anything else is done. *Sœur* and *soeur* are one
+  word printed two ways, and spaCy's French tables hold only the plain
+  spelling. The models hold *soeur*, so the Measure stage's word lists must
+  say *soeur*. No other language's letters are changed.
+- **One entry of spaCy's tables is corrected:** they give *madame* the lemma
+  *monsieur*; here it stays *madame*.
+
+Some forms still keep the lemma of the verb (*motivée* the adjective is
+*motiver*), where the tables list them so.
 
 ## Tokens kept as written
 
@@ -132,7 +149,8 @@ tokens last; it is written for reading and is not an input. Longer n-grams
 are held to the database: a token is kept if, after its own transforms, it
 is in it. The two must be transformed alike, or tokens they treat
 differently would silently be dropped: the vocabulary records whether its
-tokens were lowercased and lemmatized and how lemmas were made, and a run
+tokens were lowercased and lemmatized, how lemmas were made and, in French,
+how œ is written, and a run
 whose settings differ is refused.
 
 ## Counts after preparing

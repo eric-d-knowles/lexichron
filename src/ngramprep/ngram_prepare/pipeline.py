@@ -47,11 +47,13 @@ def run_inputs(config: PrepareConfig, run: RunConfig) -> dict:
     1-gram run's frequency rule. Not the workers or anything else that
     changes only how the work is done."""
     rule = run.vocabulary_rule
+    # named only where it applies: a database of another language says nothing of it
+    respell = {"respell": [list(pair) for pair in config.respell]} if config.respell else {}
     return {
         "combine": clean_entries(config.combine),
         "keep": sorted(clean_entries(config.keep)),
         "transform": {"lowercase": config.lowercase, "lemmatize": config.lemmatize, "lemmas": run.lemmas,
-                      "bin_size": config.bin_size},
+                      "bin_size": config.bin_size, **respell},
         "exclude": {"alpha_only": config.alpha_only, "ascii_alpha_only": config.ascii_alpha_only,
                     "min_len": config.min_len, "min_context_tokens": config.min_context_tokens,
                     "stopwords": sorted(config.stop_set) if config.stop_set is not None else None},

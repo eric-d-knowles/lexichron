@@ -7,6 +7,7 @@ from typing import Callable, Optional
 from .config import PrepareConfig
 from .kernel_cy import STAT_SLOTS, process_tokens
 from .sequences import keep_tables, keep_tagged_tables, sequence_tables, sequence_tokens
+from .spelling import bytes_respeller
 
 __all__ = ["build_processor", "STAT_NAMES"]
 
@@ -26,12 +27,15 @@ def build_processor(cfg: PrepareConfig) -> Callable[[bytes], Optional[bytes]]:
     # the tokens combining makes are kept as made
     keep_exact, keep_folded = keep_tables(cfg.keep, cfg.lowercase, made=sequence_tokens(cfg.combine))
     keep_tagged, keep_tagged_folded = keep_tagged_tables(cfg.keep, cfg.lowercase)
+    # before anything else, so that combining, the lists and the lemmatizer all
+    # see one spelling; the lists in cfg are already written that way
+    respelled = bytes_respeller(cfg.respell) if cfg.respell else bytes
     outbuf = bytearray()
     stats = array.array("Q", [0] * STAT_SLOTS)
 
     def processor(ngram: bytes) -> Optional[bytes]:
         out = process_tokens(
-            bytes(ngram),
+            respelled(bytes(ngram)),
             opt_lower=cfg.lowercase, opt_alpha=cfg.alpha_only, opt_ascii_alpha_only=cfg.ascii_alpha_only,
             opt_shorts=cfg.min_len > 1, opt_stops=stop_set is not None,
             opt_lemmas=cfg.lemmatize, min_len=cfg.min_len, min_context_tokens=cfg.min_context_tokens,

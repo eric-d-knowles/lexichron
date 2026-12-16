@@ -11,6 +11,7 @@ class PrepareConfig:
     """What is done to every n-gram: the kernel's settings. It is carried to
     the worker processes as data, and each builds its processor from it."""
     # Transform
+    respell: Tuple[Tuple[str, str], ...] = ()    # letters written another way first (see spelling.py)
     combine: Tuple[str, ...] = ()            # word sequences that become one token (see sequences.py)
     lowercase: bool = True
     lemmatize: bool = True

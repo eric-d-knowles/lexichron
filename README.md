@@ -237,9 +237,10 @@ n-gram keeps its shape.
 - **Transform** is what is done to every token, in this order: joining
   word sequences into one token (`combine`, below), lowercasing, and
   lemmatizing (*women* becomes *woman*). Years can be binned together
-  (`bin_size`). For tagged English n-grams the part-of-speech tag decides
+  (`bin_size`). For tagged English and French n-grams the part-of-speech tag decides
   between lemmas where it can: *building* the noun stays *building*, while
-  *building* the verb becomes *build*.
+  *building* the verb becomes *build*. In French, œ is always written oe
+  (*sœur* becomes *soeur*), so write it that way in Measure's word lists.
 - **Keep as written** (`keep`) is one list of tokens that are exempt from
   all of it; see below.
 - **Exclude** is what is dropped: stopwords, tokens that are not purely
