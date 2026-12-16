@@ -341,7 +341,9 @@ scores the results.
 Each score is shown with its spread, so a difference between cells can be
 read against the noise. The overall suggestion is the valence-axis
 family's. It is a suggestion: the stage never applies a choice, and the
-columns are there for you to disagree with.
+columns are there for you to disagree with. The human ratings are in English,
+so for a corpus in another language only the first family is scored, and its
+suggestion is the overall one.
 
 **What it writes.** `tuning/<name>/summary.tsv` (one row per cell),
 `results.tsv` (cell by year) and `pairs.tsv` (year pairs). The *Inspect*

@@ -155,6 +155,21 @@ def test_resampling_none_is_a_seed_only_ensemble(rocks, tmp_path):
         train.train_models(5, "20200217", "eng", str(stub), years=(1800, 1801), name="e3", train_fn=fake_train)
 
 
+def test_the_bundled_tests_profile_english_corpora_only(rocks, tmp_path, monkeypatch, capsys):
+    stub = tmp_path / "corpora"
+    _datasets(tmp_path, monkeypatch)
+    for corpus in ("eng", "fre"):
+        _corpus(stub, [1990], corpus)
+        poles = {"axis_poles": str(tmp_path / "data" / "poles.txt")} if corpus == "eng" else {}
+        out = Path(train.train_models(5, "20200217", corpus, str(stub), years=(1990, 1990), vector_size=8, window=2,
+                                      min_count=2, epochs=1, corpus_replicates=2, seeds_per_corpus=2, name="e",
+                                      mode="restart", workers=1, train_fn=fake_train, **poles))
+        year = json.loads((out / "y1990" / "year.json").read_text())
+        assert any(k.startswith("neigh_") for k in year)
+        assert ("simlex_rho" in year, "axis_var_seed" in year) == ((True, True) if corpus == "eng" else (False, False))
+    assert "bundled tests are in English" in capsys.readouterr().out
+
+
 def test_a_job_array_shares_the_corpus_resamples(rocks, tmp_path):
     """An array is split by corpus resample, round-robin over every year's:
     a year's record is written by the task that lands its last model."""

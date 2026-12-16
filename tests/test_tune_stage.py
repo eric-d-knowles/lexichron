@@ -57,8 +57,8 @@ def _datasets(tmp_path, monkeypatch=None):
     return d
 
 
-def _corpus(stub, years):
-    paths = derive_paths(str(stub), 5, "20200217", "eng")
+def _corpus(stub, years, corpus="eng"):
+    paths = derive_paths(str(stub), 5, "20200217", corpus)
     db = fake_rocks.open(str(paths["pivoted_db"]), mode="rw", create_if_missing=True)
     words = [f"w{i:02d}" for i in range(40)]
     rng = np.random.default_rng(0)
@@ -69,7 +69,7 @@ def _corpus(stub, years):
                 if i % 3 == 0:
                     toks[rng.integers(5)] = "<UNK>"
                 wb.put(struct.pack(">I", y) + " ".join(toks).encode(), struct.pack("<QQQ", y, int(rng.integers(1, 200)), 3))
-    uni = derive_paths(str(stub), 1, "20200217", "eng")
+    uni = derive_paths(str(stub), 1, "20200217", corpus)
     uni["dst_db"].mkdir(parents=True, exist_ok=True)
     uni["vocabulary"].write_text("\n".join(words[:30]) + "\n")
     return paths
@@ -476,6 +476,34 @@ def test_bundled_lexicon_is_the_default(rocks, tmp_path, monkeypatch):
     tune.tune_models(5, "20200217", "eng", str(stub), mode="restart", axis_lexicon="none", train_fn=fake_train,
                      **common)
     assert "axis_rho" not in (out / "results.tsv").read_text().splitlines()[0]
+
+
+def test_the_bundled_tests_score_english_corpora_only(rocks, tmp_path, monkeypatch, capsys):
+    """They would give a French corpus a number from the words it shares with
+    English; files named in the settings are used whatever the language."""
+    from lexichron.inspection import read_search
+    from lexichron.training import benchmarks
+    assert all(benchmarks.corpus_is_english(c) for c in ("eng", "eng-us", "eng-fiction", "coha"))
+    assert not any(benchmarks.corpus_is_english(c) for c in ("fre", "ger", "ita", "spa", "rus", "heb", "chi-sim"))
+    stub = tmp_path / "corpora"
+    _corpus(stub, [1990, 1991], "fre")
+    data = _datasets(tmp_path, monkeypatch)
+    out = stub / "20200217" / "fre" / "5gram_files" / "tuning" / "f"
+    common = dict(sample_years=[1990, 1991], vector_size=[8], window=[2], min_count=[2], epochs=[1, 2], seeds=2,
+                  name="f", mode="restart", workers=1, probes_per_decile=3, train_fn=fake_train)
+    tune.tune_models(5, "20200217", "fre", str(stub), **common)
+    assert "bundled tests are in English" in capsys.readouterr().out
+    header = (out / "results.tsv").read_text().splitlines()[0].split("\t")
+    assert "seed_overlap" in header and "coverage" in header
+    assert not [c for c in header if c.endswith("_rho") or c.startswith(("analogy", "axis"))]
+    summary = json.loads((out / "summary.json").read_text())
+    assert list(summary["suggestions"]) == ["neighbourhoods"] and summary["best_cell"]
+    assert read_search(str(out))["best_cell"] == summary["best_cell"]
+    tune.tune_models(5, "20200217", "fre", str(stub), similarity_dataset=str(data / "simlex999.txt"), **common)
+    header = (out / "results.tsv").read_text().splitlines()[0]
+    assert "simlex_rho" in header and "wordsim_rho" not in header and "axis_rho" not in header
+    with pytest.raises(ValueError, match="pole words are English"):
+        tune.tune_models(5, "20200217", "fre", str(stub), axis_lexicon=str(data / "vader_lexicon.txt"), **common)
 
 
 def test_suggestions_per_family():

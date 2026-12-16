@@ -138,7 +138,8 @@ def train_models(
             of the year's common vocabulary
         similarity_dataset: A word-pair similarity file scored on every
             replicate, for the benchmark profile (default: WordSim-353 and
-            SimLex-999 where bundled; none found skips it)
+            SimLex-999 where bundled, for an English corpus; none found
+            skips it)
         name: Name of this ensemble; its directory is <corpus>/models/<name>/
             (default: a timestamp)
         mode: "resume" keeps models already trained; "restart" deletes the
@@ -216,24 +217,24 @@ def train_models(
     def threads_for(n_models: int) -> int:
         return max(per_model, total_cpus // max(1, min(n_models, parallel)))
 
-    if isinstance(axis_lexicon, str) and axis_lexicon.strip().lower() in ("none", "off", "false"):
-        lexicon = None
-    else:
-        lexicon = axis_lexicon or benchmarks.bundled_dataset("vader_lexicon.txt")
+    english = benchmarks.corpus_is_english(repo_corpus_id)
+    lexicon = benchmarks.yardstick_files(axis_lexicon, axis_poles, english)
     if lexicon and not Path(lexicon).is_file():
         raise FileNotFoundError(f"axis lexicon not found: {lexicon}")
     if axis_poles and not Path(axis_poles).is_file():
         raise FileNotFoundError(f"axis poles file not found: {axis_poles}")
     yard = axis.load_axis(lexicon, axis_poles)
-    if yard is None:
+    if yard is None and english:
         logger.warning("no valence lexicon (axis_lexicon unset and none bundled): the axis profile is skipped")
-    sim_sets = benchmarks.similarity_sets(similarity_dataset)
+    sim_sets = benchmarks.similarity_sets(similarity_dataset, english)
     for label, path in list(sim_sets.items()):
         if not Path(path).is_file():
             if similarity_dataset:
                 raise FileNotFoundError(f"similarity dataset not found: {path}")
             sim_sets.pop(label)
-    if not sim_sets:
+    if not english and not (sim_sets or yard):
+        print("Benchmark and valence profiles: skipped (the bundled tests are in English, the corpus is not)")
+    elif not sim_sets:
         logger.warning("no similarity dataset (none given and none bundled): the benchmark profile is skipped")
     profile = {"neighbours": max(0, int(neighbours)), "probes_per_decile": max(0, int(probes_per_decile)),
                "sim_sets": sim_sets}

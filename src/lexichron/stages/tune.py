@@ -124,7 +124,8 @@ def tune_models(
         neighbours: Neighbours per probe word compared between models
         probes_per_decile: Probe words sampled from each frequency decile
         similarity_dataset: Word-pair similarity file (default: WordSim-353
-            and SimLex-999 as bundled with gensim)
+            and SimLex-999 as bundled with gensim, for an English corpus;
+            the same goes for the other tests)
         analogy_dataset: Analogy questions file (default: gensim's
             questions-words.txt)
         axis_lexicon: Valence ratings (word, rating per line) for the axis
@@ -231,9 +232,10 @@ def tune_models(
 
     vocab_file = layout.shared_vocabulary
     vocab_words = _read_vocabulary(vocab_file) if Path(vocab_file).is_file() else []
-    sim_sets = _similarity_sets(similarity_dataset)
-    ana_set = analogy_dataset or benchmarks.bundled_dataset("questions-words.txt")
-    if not sim_sets:
+    english = benchmarks.corpus_is_english(repo_corpus_id)
+    sim_sets = _similarity_sets(similarity_dataset, english)
+    ana_set = analogy_dataset or (benchmarks.bundled_dataset("questions-words.txt") if english else None)
+    if not sim_sets and english:
         raise FileNotFoundError("no similarity dataset: none given and neither SimLex-999 nor WordSim-353 was "
                                 "found (the image keeps them in $LEXICHRON_DATA_DIR; set similarity_dataset otherwise)")
     for label, path in sim_sets.items():
@@ -241,17 +243,17 @@ def tune_models(
             raise FileNotFoundError(f"similarity dataset not found: {path}")
     if ana_set and not Path(ana_set).is_file():
         raise FileNotFoundError(f"analogy dataset not found: {ana_set}")
-    if isinstance(axis_lexicon, str) and axis_lexicon.strip().lower() in ("none", "off", "false"):
-        lexicon = None                                   # switched off (an unset value is the default, not off)
-    else:
-        lexicon = axis_lexicon or benchmarks.bundled_dataset("vader_lexicon.txt")
+    lexicon = benchmarks.yardstick_files(axis_lexicon, axis_poles, english)
     if lexicon and not Path(lexicon).is_file():
         raise FileNotFoundError(f"axis lexicon not found: {lexicon}")
     if axis_poles and not Path(axis_poles).is_file():
         raise FileNotFoundError(f"axis poles file not found: {axis_poles}")
     yard = axis.load_axis(lexicon, axis_poles)
-    if yard is None:
+    if yard is None and english:
         logger.warning("no valence lexicon (axis_lexicon unset and none bundled): the axis scores are skipped")
+    if not english and not (sim_sets or ana_set or yard):
+        print("Benchmarks and valence axis: not scored (the bundled tests are in English, the corpus is not); "
+              "the search is scored on stability")
 
     log_dir = out_dir / "logs"
     log_dir.mkdir(exist_ok=True)
@@ -962,8 +964,8 @@ def _read_vocabulary(path) -> List[str]:
     return out
 
 
-def _similarity_sets(given: Optional[str]) -> Dict[str, str]:
-    return benchmarks.similarity_sets(given)
+def _similarity_sets(given: Optional[str], english: bool = True) -> Dict[str, str]:
+    return benchmarks.similarity_sets(given, english)
 
 
 def _setup_log(path: Path) -> None:

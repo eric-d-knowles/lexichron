@@ -204,7 +204,12 @@ settings before any final model is trained.
   under `/opt/lexichron/data` (fetched at build from gensim's repository,
   shape-checked, checksums in `SOURCES.md` there); a run records which
   file scored it. Elsewhere, set `similarity_dataset` / `analogy_dataset`
-  or let gensim's own copies be found.
+  or let gensim's own copies be found. The bundled tests are in English and
+  are used for English corpora alone: a French vocabulary holds about a
+  third of WordSim's pairs by accident (names, loans, *table*), enough for a
+  number that means nothing. The same holds for the axis yardstick below.
+  Another language's search is scored on stability and coverage, unless
+  files in its language are named.
 - **The axis yardstick.** Much diachronic work measures words by projecting
   them onto an axis between two sets of pole words. How well a model
   supports that is checked with the one axis every space has and every

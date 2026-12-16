@@ -34,15 +34,41 @@ def bundled_dataset(name: str) -> Optional[str]:
         return None
 
 
-def similarity_sets(given: Optional[str] = None) -> Dict[str, str]:
+def corpus_is_english(repo_corpus_id: Optional[str]) -> bool:
+    """Whether the bundled tests, which are all in English, say anything of a
+    corpus. In another language they would be scored on the words it happens
+    to share with English (names, loans, *table*), and give a number all the
+    same. Only a corpus known to be in another language is turned away."""
+    from lexichron.stages.prepare import text_language_for
+    try:
+        return text_language_for(str(repo_corpus_id)) == "en"
+    except ValueError:                # not a Google Books corpus (the Davies corpora are English)
+        return True
+
+
+def yardstick_files(lexicon: Optional[str], poles: Optional[str], english: bool) -> Optional[str]:
+    """The lexicon of the valence axis: the one given, else the bundled one
+    for an English corpus; None when switched off or when there is none."""
+    if isinstance(lexicon, str) and lexicon.strip().lower() in ("none", "off", "false"):
+        return None                   # switched off (an unset value is the default, not off)
+    if lexicon and not poles and not english:
+        raise ValueError("axis_lexicon is given without axis_poles, and the built-in pole words are English: "
+                         "name a file of pole words in the language of the corpus, or leave both unset")
+    return lexicon or (bundled_dataset("vader_lexicon.txt") if english else None)
+
+
+def similarity_sets(given: Optional[str] = None, english: bool = True) -> Dict[str, str]:
     """The similarity datasets to score, by label: the file given (a copy of
     a known dataset keeps its label, so its scores land in the SimLex /
-    WordSim columns), else WordSim-353 and SimLex-999 where bundled."""
+    WordSim columns), else WordSim-353 and SimLex-999 where bundled, for an
+    English corpus."""
     if given:
         stem = Path(given).stem.lower()
         label = "simlex" if stem.startswith("simlex") else "wordsim" if stem.startswith("wordsim") else stem
         return {label: given}
     sets: Dict[str, str] = {}
+    if not english:
+        return sets
     for label, fname in (("wordsim", "wordsim353.tsv"), ("simlex", "simlex999.txt")):
         p = bundled_dataset(fname)
         if p:

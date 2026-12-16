@@ -3,6 +3,10 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
+- **Before 0.17.13**, Tune and Train scored every corpus on the bundled
+  English tests (SimLex, WordSim, analogies, the valence axis). On a corpus
+  in another language those scores mean nothing, nor does a cell suggested
+  by them: run Tune again with `mode: restart`. English is unaffected.
 - **Before 0.17.12**, a French corpus gave the adjectives *motivé*, *dominé*,
   *rusé* and *détesté* to their verb. **Before 0.17.11**, a French corpus kept six stopwords under the lemma of
   another word (*lui* as *luire*, *entre* as *entrer*). **Before 0.17.10**, a French corpus was prepared with accented capitals left
