@@ -72,9 +72,18 @@ class SpacyLemmatizer:
     # this use. Other models may carry tables of the same names with other
     # conventions; until they are checked, their tokens get the lookup alone.
     TAG_LANGUAGES = ("en", "fr")
-    # Irregular forms the tables have wrong, by language and part of speech.
-    # French lists madame as a form of monsieur, which would make one word of two.
-    CORRECTIONS = {"fr": {"noun": {"madame": "madame"}}}
+    # Lemmas the tables have wrong, by language and part of speech. French
+    # lists madame as a form of monsieur, which would make one word of two, and
+    # gives six common function words the lemma of a verb or noun spelled the
+    # same (lui -> luire, to shine), which the stopword list then lets through.
+    # Under another tag (entre the verb) the tables decide as before.
+    CORRECTIONS = {"fr": {
+        "noun": {"madame": "madame"},
+        "pron": {"lui": "lui", "cela": "cela"},
+        "adp": {"entre": "entre", "sous": "sous", "durant": "durant"},
+        "conj": {"puis": "puis"}, "cconj": {"puis": "puis"},
+        "adv": {"puis": "puis"},
+    }}
 
     def __init__(self, language=None, model=None, use_tags=True):
         """
@@ -141,6 +150,8 @@ class SpacyLemmatizer:
             irregular.update(self.CORRECTIONS.get(self.nlp.lang, {}).get(pos, {}))
             tables[pos] = (irregular, set(map(str, base_forms)),
                            [(str(old), str(new)) for old, new in (rules.get(pos) or [])])
+        for pos, words in self.CORRECTIONS.get(self.nlp.lang, {}).items():
+            tables.setdefault(pos, (dict(words), set(), []))     # a tag without tables: these words alone
         return tables
 
     def lookup(self, word: str) -> str:

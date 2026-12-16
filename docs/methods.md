@@ -48,8 +48,12 @@ particular to French:
   say *soeur*. No other language's letters are changed.
 - **Accented capitals are lowercased too** (*État* → *état*). In other
   languages lowercasing folds A-Z alone.
-- **One entry of spaCy's tables is corrected:** they give *madame* the lemma
-  *monsieur*; here it stays *madame*.
+- **Seven entries of spaCy's tables are corrected.** They give *madame* the
+  lemma *monsieur*; here it stays *madame*. They give *lui*, *cela*, *entre*,
+  *sous*, *durant* and *puis* the lemma of a verb or noun spelled the same
+  (*lui* → *luire*, to shine), so that these stopwords were not recognized as
+  such; tagged as the function word, each is now its own lemma. The verb
+  *entre* is still *entrer*.
 
 Some forms still keep the lemma of the verb (*motivée* the adjective is
 *motiver*), where the tables list them so.

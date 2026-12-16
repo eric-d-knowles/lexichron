@@ -159,3 +159,22 @@ def test_french_tags_bring_feminine_adjectives_to_their_lemma(french):
 def test_madame_is_not_a_form_of_monsieur(french):
     assert french.lemmatize("madame", "NOUN") == "madame" and french.lemmatize("mesdames", "NOUN") == "madame"
     assert french.lemmatize("messieurs", "NOUN") == "monsieur"
+
+
+def test_french_function_words_are_not_verbs(french):
+    for word, tag in (("lui", "PRON"), ("cela", "PRON"), ("entre", "ADP"), ("sous", "ADP"), ("durant", "ADP"),
+                      ("puis", "ADV")):
+        assert french.lemmatize(word, tag) == word, word
+    assert french.lemmatize("entre", "VERB") == "entrer" and french.lemmatize("puis", "VERB") == "pouvoir"
+    assert french.lemmatize("les", "DET") == "le" and french.lemmatize("ils", "PRON") == "il"      # the others as before
+
+
+def test_french_function_words_are_dropped_as_stopwords(french):
+    from ngramprep.ngram_prepare.config import PrepareConfig
+    from ngramprep.ngram_prepare.processor import build_processor
+    from ngramprep.ngram_prepare.stopwords import load_stopwords
+    proc = build_processor(PrepareConfig(lemma_gen=french, stop_set=frozenset(load_stopwords("fr")[0]),
+                                         ascii_alpha_only=False, min_context_tokens=1))
+    for token in ("lui_PRON", "Cela_PRON", "entre_ADP", "sous_ADP", "durant_ADP", "puis_CONJ", "puis_ADV"):
+        assert proc(token.encode()) is None, token
+    assert proc(b"entre_VERB peut_VERB") == b"entrer pouvoir"
