@@ -76,9 +76,15 @@ class SpacyLemmatizer:
     # lists madame as a form of monsieur, which would make one word of two, and
     # gives six common function words the lemma of a verb or noun spelled the
     # same (lui -> luire, to shine), which the stopword list then lets through.
+    # Four participles used as adjectives have no entry as one, unlike
+    # déterminé or dévoué, and went to the verb in every form; résilient and
+    # crainte (fear) lost their inflected forms.
     # Under another tag (entre the verb) the tables decide as before.
     CORRECTIONS = {"fr": {
-        "noun": {"madame": "madame"},
+        "noun": {"madame": "madame", "craintes": "crainte"},
+        "adj": {**{base + ending: base for base in ("motivé", "dominé", "rusé", "détesté")
+                   for ending in ("", "s", "e", "es")},
+                "résilient": "résilient", "résilients": "résilient", "résiliente": "résilient", "résilientes": "résilient"},
         "pron": {"lui": "lui", "cela": "cela"},
         "adp": {"entre": "entre", "sous": "sous", "durant": "durant"},
         "conj": {"puis": "puis"}, "cconj": {"puis": "puis"},

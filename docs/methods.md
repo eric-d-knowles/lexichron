@@ -48,15 +48,17 @@ particular to French:
   say *soeur*. No other language's letters are changed.
 - **Accented capitals are lowercased too** (*État* → *état*). In other
   languages lowercasing folds A-Z alone.
-- **Seven entries of spaCy's tables are corrected.** They give *madame* the
+- **Some entries of spaCy's tables are corrected.** They give *madame* the
   lemma *monsieur*; here it stays *madame*. They give *lui*, *cela*, *entre*,
   *sous*, *durant* and *puis* the lemma of a verb or noun spelled the same
   (*lui* → *luire*, to shine), so that these stopwords were not recognized as
   such; tagged as the function word, each is now its own lemma. The verb
-  *entre* is still *entrer*.
+  *entre* is still *entrer*. The adjectives *motivé*, *dominé*, *rusé* and
+  *détesté*, in all their forms, are no longer given to their verb, and the
+  inflected forms of *résilient* and *crainte* are brought to them.
 
-Some forms still keep the lemma of the verb (*motivée* the adjective is
-*motiver*), where the tables list them so.
+Some forms still keep the lemma of the verb (*privée* the adjective is
+*priver*), where the tables list them so.
 
 ## Tokens kept as written
 

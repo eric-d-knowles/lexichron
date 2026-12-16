@@ -178,3 +178,20 @@ def test_french_function_words_are_dropped_as_stopwords(french):
     for token in ("lui_PRON", "Cela_PRON", "entre_ADP", "sous_ADP", "durant_ADP", "puis_CONJ", "puis_ADV"):
         assert proc(token.encode()) is None, token
     assert proc(b"entre_VERB peut_VERB") == b"entrer pouvoir"
+
+
+def test_french_participles_used_as_adjectives_stay_adjectives(french):
+    for base in ("motivé", "dominé", "rusé", "détesté", "résilient"):
+        for ending in ("", "s", "e", "es"):
+            assert french.lemmatize(base + ending, "ADJ") == base, base + ending
+    assert french.lemmatize("craintes", "NOUN") == "crainte"
+    assert french.lemmatize("motivée", "VERB") == "motiver" and french.lemmatize("détestés", "VERB") == "détester"
+    assert french.lemmatize("privée", "ADJ") == "priver"       # the others as before
+
+
+def test_french_participle_listed_with_its_tag_takes_every_form(french):
+    from ngramprep.ngram_prepare.config import PrepareConfig
+    from ngramprep.ngram_prepare.processor import build_processor
+    proc = build_processor(PrepareConfig(keep=("motivé_ADJ",), lemma_gen=french, ascii_alpha_only=False,
+                                         min_context_tokens=1, lower_every_letter=True))
+    assert proc("Motivée_ADJ motivés_ADJ motivée_VERB".encode()).decode() == "motivé_ADJ motivé_ADJ motiver"
