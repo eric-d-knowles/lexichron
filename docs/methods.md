@@ -17,7 +17,7 @@ design gives a standard error, and what `measure` computes.
 
 ## Lemmas and part of speech
 
-`lemmatize_by_tag`, on by default; English and French.
+`lemmatize_by_tag`, on by default; English, French and Spanish.
 spaCy's lookup table gives one lemma per spelling: *building* becomes *build*
 whether it is a noun or a verb. Google's tagged n-grams say which it is, and
 the Prepare stage uses the tag where spaCy's tables vouch for the answer. For a
@@ -47,7 +47,7 @@ particular to French:
   spelling. The models hold *soeur*, so the Measure stage's word lists must
   say *soeur*. No other language's letters are changed.
 - **Accented capitals are lowercased too** (*État* → *état*). In other
-  languages lowercasing folds A-Z alone.
+  languages but Spanish lowercasing folds A-Z alone.
 - **Some entries of spaCy's tables are corrected.** They give *madame* the
   lemma *monsieur*; here it stays *madame*. They give *lui*, *cela*, *entre*,
   *sous*, *durant* and *puis* the lemma of a verb or noun spelled the same
@@ -59,6 +59,24 @@ particular to French:
 
 Some forms still keep the lemma of the verb (*privée* the adjective is
 *priver*), where the tables list them so.
+
+In Spanish the lookup gives many nouns and adjectives the lemma of a verb
+(*parte* → *partir*, *agua* → *aguar*, *abierta* → *abrir*) and feminine nouns
+that of the masculine (*hija* → *hijo*). With the tag:
+
+- **Nouns and adjectives** get the lemma spaCy's Spanish rules give them:
+  *casas* is *casa*, *hijas* is *hija*, *abiertas* is *abierto*. Verbs keep
+  the lookup's lemma, since the rules need a person and tense that Google's
+  tags do not give.
+- **Prepositions, conjunctions and adverbs** are their own lemma. The lookup
+  makes *para* *parir* (to give birth) and *como* *comer* (to eat), so that
+  these stopwords were not recognized as such. Six more function words
+  (*uno*, *nada*, *cinco*, *medio*, *varios*, *cualquier*) and *hemos* are
+  corrected for the same reason.
+- **Some adjectives are added to the tables,** among them *honrado*,
+  *instruido*, *apreciado* and *sereno*; *buen* and *tercer* are *bueno* and
+  *tercero*.
+- **Accented capitals are lowercased**, as in French (*Él* → *él*).
 
 ## Tokens kept as written
 
@@ -157,8 +175,8 @@ tokens last; it is written for reading and is not an input. Longer n-grams
 are held to the database: a token is kept if, after its own transforms, it
 is in it. The two must be transformed alike, or tokens they treat
 differently would silently be dropped: the vocabulary records whether its
-tokens were lowercased and lemmatized, how lemmas were made and, in French,
-how œ and accented capitals are written, and a run
+tokens were lowercased and lemmatized, how lemmas were made, in French how œ is
+written and, in French and Spanish, how accented capitals are, and a run
 whose settings differ is refused.
 
 ## Counts after preparing

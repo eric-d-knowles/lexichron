@@ -18,7 +18,7 @@ __all__ = ["prepare_ngrams", "text_language_for", "source_is_untagged", "verifie
 
 # Languages in which a token's tag is used for its lemma (see
 # ngramprep.ngram_prepare.lemmatizer.SpacyLemmatizer.TAG_LANGUAGES).
-TAG_LEMMA_LANGUAGES = ("en", "fr")
+TAG_LEMMA_LANGUAGES = ("en", "fr", "es")
 
 # Google Books corpus id -> spaCy language code (stopwords and lemmatizer).
 _CORPUS_LANGUAGE = {
@@ -144,7 +144,7 @@ def prepare_ngrams(
         lemmatize: Reduce tokens to their lemma (women -> woman) using spaCy's
             lookup tables for text_language.
         lemmatize_by_tag: Use a token's part-of-speech tag when lemmatizing
-            (English and French, tagged n-grams). The lookup table has one lemma per
+            (English, French and Spanish, tagged n-grams). The lookup table has one lemma per
             spelling, so the noun "building" and the verb both become
             "build". With this on, a tagged noun, verb, adjective or adverb
             gets the lemma spaCy's tables give for that part of speech

@@ -294,7 +294,7 @@ HELP: Dict[str, str] = {
     "text_language": "Language for stopwords and lemmatization (spaCy code). Default: from the corpus.",
     "lowercase": "Lowercase every token.",
     "lemmatize": "Reduce tokens to their lemma (women -> woman).",
-    "lemmatize_by_tag": ("Use each token's part-of-speech tag for its lemma (English and French, tagged n-grams): building the "
+    "lemmatize_by_tag": ("Use each token's part-of-speech tag for its lemma (English, French and Spanish, tagged n-grams): building the "
                          "noun stays 'building' while the verb becomes 'build'; leaves the noun is 'leaf'. Only where "
                          "spaCy's tables vouch for the result; otherwise the lookup table decides, as with this off. "
                          "Untagged n-grams have no tags: they get the lookup table whatever this says."),

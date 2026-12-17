@@ -195,3 +195,45 @@ def test_french_participle_listed_with_its_tag_takes_every_form(french):
     proc = build_processor(PrepareConfig(keep=("motivé_ADJ",), lemma_gen=french, ascii_alpha_only=False,
                                          min_context_tokens=1, lower_every_letter=True))
     assert proc("Motivée_ADJ motivés_ADJ motivée_VERB".encode()).decode() == "motivé_ADJ motivé_ADJ motiver"
+
+
+@pytest.fixture(scope="module")
+def spanish():
+    spacy = pytest.importorskip("spacy")
+    if not spacy.util.is_package("es_core_news_sm"):
+        pytest.skip("no Spanish model")
+    return CachedSpacyLemmatizer(language="es")
+
+
+def test_spanish_nouns_are_not_given_a_verbs_lemma(spanish):
+    for word, lemma in (("parte", "parte"), ("casas", "casa"), ("agua", "agua"), ("formas", "forma"), ("dudas", "duda"),
+                        ("relaciones", "relación"), ("hermano", "hermano"), ("luces", "luz"), ("mujeres", "mujer")):
+        assert spanish.lemmatize(word, "NOUN") == lemma, word
+    assert spanish.lemmatize("casas", "VERB") == "casar"           # verbs keep the lookup
+
+
+def test_spanish_feminine_nouns_are_not_forms_of_the_masculine(spanish):
+    for word, lemma in (("hija", "hija"), ("hijas", "hija"), ("tía", "tía"), ("hermanas", "hermana"), ("hijos", "hijo")):
+        assert spanish.lemmatize(word, "NOUN") == lemma, word
+
+
+def test_spanish_adjectives_and_participles_have_the_masculine_singular(spanish):
+    for base in ("abierto", "decidido", "honrado", "bueno", "malo", "homofóbico", "sereno", "tímido", "tercero"):
+        for ending in ("o", "a", "os", "as"):
+            assert spanish.lemmatize(base[:-1] + ending, "ADJ") == base, base[:-1] + ending
+    for word, lemma in (("buen", "bueno"), ("tercer", "tercero"), ("capaces", "capaz"), ("española", "español"),
+                        ("resilientes", "resiliente")):
+        assert spanish.lemmatize(word, "ADJ") == lemma, word
+    assert spanish.lemmatize("honrada", "VERB") == "honrar"
+
+
+def test_spanish_function_words_are_dropped_as_stopwords(spanish):
+    from ngramprep.ngram_prepare.config import PrepareConfig
+    from ngramprep.ngram_prepare.processor import build_processor
+    from ngramprep.ngram_prepare.stopwords import load_stopwords
+    proc = build_processor(PrepareConfig(lemma_gen=spanish, stop_set=frozenset(load_stopwords("es")[0]),
+                                         ascii_alpha_only=False, min_context_tokens=1, lower_every_letter=True))
+    for token in ("para_ADP", "Como_CONJ", "sobre_ADP", "entre_ADP", "así_ADV", "uno_PRON", "nada_PRON", "cinco_DET",
+                  "hemos_VERB", "Él_PRON", "Ella_PRON"):
+        assert proc(token.encode()) is None, token
+    assert proc("come_VERB".encode()) == b"comer"

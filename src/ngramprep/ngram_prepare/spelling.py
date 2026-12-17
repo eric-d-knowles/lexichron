@@ -15,7 +15,9 @@ is not always *ss*. A language not listed is left as it is.
 
 Lowercasing folds A-Z. French begins many ordinary words with an accented
 capital (*État*, *École*, *Éducation*), which would stay apart from the
-same word in small letters, so in French every capital is folded.
+same word in small letters, so in French every capital is folded. So it is in
+Spanish, where *Él* (he) would otherwise be lost at the start of a sentence
+and *Ella* (she) would not.
 """
 from __future__ import annotations
 
@@ -33,7 +35,7 @@ RESPELLINGS: Dict[str, Pairs] = {
 
 
 # spaCy codes of the languages in which lowercasing folds accented capitals too.
-LOWER_EVERY_LETTER = ("fr",)
+LOWER_EVERY_LETTER = ("fr", "es")
 
 
 def respellings(language: str) -> Pairs:

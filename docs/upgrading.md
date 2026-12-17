@@ -3,6 +3,11 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
+- **Before 0.17.14**, a Spanish corpus gave many nouns and adjectives the
+  lemma of a verb (*parte* as *partir*), kept common stopwords under another
+  word's lemma (*para* as *parir*, *como* as *comer*) and left accented
+  capitals as they are. Prepare its 1-grams again, then its n-grams, and
+  what is made from them. Other languages are unaffected.
 - **Before 0.17.13**, Tune and Train scored every corpus on the bundled
   English tests (SimLex, WordSim, analogies, the valence axis). On a corpus
   in another language those scores mean nothing, nor does a cell suggested

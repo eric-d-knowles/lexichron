@@ -255,12 +255,13 @@ in the image; tests create their own.
   token's Google tag override it only when an irregular form is listed for
   that part of speech, or the lookup's lemma is not a base form that part
   of speech has (English and French; nouns, verbs, adjectives, adverbs;
+  Spanish; nouns and adjectives, with uninflected words left as they are;
   another language joins `TAG_LANGUAGES` once its tables are checked on
   real data). spaCy's rule
   lemmatizer is never run: with a coarse tag alone it strips suffixes from
   words it should leave (business -> busines). French œ/æ are written oe/ae
   before anything else (`spelling.py`), as its tables hold only that
-  spelling, and accented capitals are lowercased (elsewhere A-Z alone);
+  spelling, and accented capitals are lowercased, in Spanish too (elsewhere A-Z alone);
   both are the language's behaviour, not settings.
 - **Scores are files.** A tuning search keeps one JSON file per scored
   cell-year (`scores/`) and per year pair (`pairs/`); `results.tsv`,

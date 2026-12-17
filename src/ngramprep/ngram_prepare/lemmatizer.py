@@ -57,7 +57,9 @@ class SpacyLemmatizer:
     So the tag changes an answer only when the lookup's answer is not a
     legitimate lemma for the token's part of speech, or an irregular form
     says otherwise. Tags are used for nouns, verbs, adjectives and adverbs,
-    in English and French (``TAG_LANGUAGES``); for other languages, and with
+    in English and French, for nouns and adjectives in Spanish
+    (``TAG_LANGUAGES``), where a preposition, conjunction or adverb is also
+    its own lemma (``UNINFLECTED``); for other languages, and with
     ``use_tags=False``, this is the lookup alone.
 
     Usage:
@@ -71,7 +73,19 @@ class SpacyLemmatizer:
     # Languages whose rule tables have been checked against real data for
     # this use. Other models may carry tables of the same names with other
     # conventions; until they are checked, their tokens get the lookup alone.
-    TAG_LANGUAGES = ("en", "fr")
+    TAG_LANGUAGES = ("en", "fr", "es")
+    # Languages whose suffix rules are filed by inflection (feminine singular,
+    # plural) and not by part of speech, with the parts of speech they are
+    # used for. A verb's rules need its person and tense, which a Google tag
+    # does not give, so Spanish verbs keep the lookup. In these languages the
+    # index also lists some inflected forms (dudas, formas, buena), so a rule
+    # result that is a base form comes before the word itself.
+    RULES_BY_INFLECTION = {"es": ("noun", "adj")}
+    # Parts of speech whose words have one form, which is their lemma. The
+    # Spanish lookup gives the commonest of them the lemma of a verb spelled
+    # the same (para -> parir, to give birth; como -> comer, to eat), which the
+    # stopword list then lets through.
+    UNINFLECTED = {"es": ("adp", "conj", "cconj", "sconj", "adv")}
     # Lemmas the tables have wrong, by language and part of speech. French
     # lists madame as a form of monsieur, which would make one word of two, and
     # gives six common function words the lemma of a verb or noun spelled the
@@ -80,6 +94,10 @@ class SpacyLemmatizer:
     # déterminé or dévoué, and went to the verb in every form; résilient and
     # crainte (fear) lost their inflected forms.
     # Under another tag (entre the verb) the tables decide as before.
+    # Spanish lists buen and tercer, the short forms before a noun, and buena as
+    # words of their own; it has no entry for some participles and other words
+    # used as adjectives, unlike decidido or motivado. The rest are function
+    # words given a verb's lemma (uno -> unir), as in French.
     CORRECTIONS = {"fr": {
         "noun": {"madame": "madame", "craintes": "crainte"},
         "adj": {**{base + ending: base for base in ("motivé", "dominé", "rusé", "détesté")
@@ -89,7 +107,21 @@ class SpacyLemmatizer:
         "adp": {"entre": "entre", "sous": "sous", "durant": "durant"},
         "conj": {"puis": "puis"}, "cconj": {"puis": "puis"},
         "adv": {"puis": "puis"},
+    }, "es": {
+        "adj": {**{base[:-1] + ending: base for base in
+                   ("apocado", "apreciado", "avispado", "bueno", "desinteresado", "desmotivado", "detestado",
+                    "homofóbico", "honrado", "instruido", "sereno", "taimado", "tercero")
+                   for ending in ("o", "a", "os", "as")},
+                "buen": "bueno", "tercer": "tercero", "resiliente": "resiliente", "resilientes": "resiliente",
+                "respecto": "respecto", "encima": "encima", "mío": "mío"},
+        "noun": {"mío": "mío"}, "verb": {"hemos": "hemos"},
+        "pron": {word: word for word in ("uno", "nada", "cinco", "medio", "varios")},
+        "det": {word: word for word in ("uno", "cinco", "medio", "varios", "cualquier")},
     }}
+
+    # Set for the language when its tables are loaded
+    _uninflected: tuple = ()
+    _itself_last = False
 
     def __init__(self, language=None, model=None, use_tags=True):
         """
@@ -147,8 +179,15 @@ class SpacyLemmatizer:
             index, exc, rules = (lookups.get_table(name) for name in ("lemma_index", "lemma_exc", "lemma_rules"))
         except Exception:
             return {}
+        by_inflection = self.RULES_BY_INFLECTION.get(self.nlp.lang)
+        self._itself_last = bool(by_inflection)
+        self._uninflected = self.UNINFLECTED.get(self.nlp.lang, ())
+        if by_inflection:
+            groups = lookups.get_table("lemma_rules_groups")
+            rules = {pos: [rule for name, _features in groups[pos] for rule in rules.get(name) or []]
+                     for pos in by_inflection}
         tables = {}
-        for pos in self.TAGGED:
+        for pos in by_inflection or self.TAGGED:
             base_forms = index.get(pos)
             if not base_forms:
                 continue
@@ -174,25 +213,30 @@ class SpacyLemmatizer:
     def tag_lemmas(self, word: str, pos) -> tuple:
         """``(irregular, others)`` for the word as this part of speech: the
         irregular form listed for it (or None), and the other lemmas the
-        tables vouch for, the word itself first if it is a base form, then
-        the suffix-rule results that are base forms. ``(None, [])`` when the
+        tables vouch for, the word itself first if it is a base form (last in
+        a language of ``RULES_BY_INFLECTION``), then the suffix-rule results
+        that are base forms. ``(None, [])`` when the
         tables have nothing to say."""
         tables = self._tag_tables.get(str(pos).lower()) if pos else None
         if tables is None or word != word.lower():       # the tables are lowercase; a cased token is left to the lookup
             return None, []
         irregular, base_forms, rules = tables
-        others = [word] if word in base_forms else []
+        others = []
         for old, new in rules:
             if old and word.endswith(old):
                 form = word[: len(word) - len(old)] + new
                 if form and form in base_forms and form not in others:
                     others.append(form)
+        if word in base_forms and word not in others:
+            others.insert(len(others) if self._itself_last else 0, word)
         return irregular.get(word), others
 
     def _lemmatize(self, word: str, pos) -> str:
         looked_up = self.lookup(word)
         if not pos or not self._tag_tables:
             return looked_up
+        if str(pos).lower() in self._uninflected and word == word.lower():
+            return word
         irregular, others = self.tag_lemmas(word, pos)
         if irregular is not None:
             return irregular
