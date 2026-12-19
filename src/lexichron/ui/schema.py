@@ -27,7 +27,7 @@ GROUPS_BY_STAGE = {
     "prepare": [
         ("transform", "Transform",
          "What is done to every token, in this order, and to the years.",
-         ["combine", "lowercase", "lemmatize", "lemmatize_by_tag", "bin_size"]),
+         ["combine", "lowercase", "lemmatize", "lemmatize_by_tag", "lemma_table", "bin_size"]),
         ("keep", "Keep as written",
          "Tokens that are written to the database as listed: no transform changes them and no rule "
          "excludes them.",
@@ -96,7 +96,7 @@ GRID_AXES = ("vector_size", "window", "min_count", "epochs", "approach", "weight
 ORDER = ["release", "corpus.name", "ngram_size", "treatment", "db_path_stub",
          "ngram_type", "overwrite_db", "file_range",
          # prepare
-         "combine", "combine_file", "lowercase", "lemmatize", "lemmatize_by_tag", "bin_size", "keep", "keep_file",
+         "combine", "combine_file", "lowercase", "lemmatize", "lemmatize_by_tag", "lemma_table", "bin_size", "keep", "keep_file",
          "drop_stopwords", "alpha_only", "ascii_only", "min_len", "vocabulary_size", "vocabulary_year_range",
          "vocabulary", "no_vocabulary", "min_context_tokens", "pivot", "mode", "workers"]
 # Google Books corpora and Davies corpora, for the New corpus dialog
@@ -153,6 +153,7 @@ LABELS: Dict[str, str] = {
     "lowercase": "Lowercase",
     "lemmatize": "Lemmatize",
     "lemmatize_by_tag": "Lemmatize by tag",
+    "lemma_table": "Lemma table",
     "drop_stopwords": "Drop stopwords",
     "alpha_only": "Letters only",
     "ascii_only": "ASCII letters only",
@@ -298,6 +299,11 @@ HELP: Dict[str, str] = {
                          "noun stays 'building' while the verb becomes 'build'; leaves the noun is 'leaf'. Only where "
                          "spaCy's tables vouch for the result; otherwise the lookup table decides, as with this off. "
                          "Untagged n-grams have no tags: they get the lookup table whatever this says."),
+    "lemma_table": ("Take lemmas from a lemma table in place of spaCy: the path of a table made under Lemma tables "
+                    "(or by `lexichron lemmas`). A token's lemma is the table's row for its lowercased word and its "
+                    "tag (frauen NOUN frau); a token with no row stays as written. Needs lowercase and tagged "
+                    "n-grams; 'Lemmatize by tag' has no say. Blank: spaCy. Longer n-grams must use the table their "
+                    "vocabulary was made with."),
     "drop_stopwords": "Exclude stopwords.",
     "alpha_only": "Exclude tokens that are not purely alphabetic (numbers, punctuation).",
     "ascii_only": "With 'Letters only', also exclude letters outside A-Z. Default: on for English only.",
@@ -459,7 +465,7 @@ def _kind_for(annotation: Any, default: Any, name: str, stage: str = "") -> str:
         return "ensemble"                                  # a list of the corpus's ensembles
     if name.endswith("_dataset"):
         return "path"
-    if name == "vocabulary":
+    if name in ("vocabulary", "lemma_table"):
         return "path"
     if name.endswith(("_stub", "_dir", "_path", "_file")):
         return "path"

@@ -81,7 +81,7 @@ def test_the_form_is_in_parts_and_shows_what_applies_to_the_corpus(tmp_path):
 
     titles, order, seen, notes = asyncio.run(look(one))
     assert titles == ["Transform", "Keep as written", "Exclude", "Output and run"]       # no bare "Prepare" line
-    assert order == ["combine", "lowercase", "lemmatize", "lemmatize_by_tag", "bin_size",
+    assert order == ["combine", "lowercase", "lemmatize", "lemmatize_by_tag", "lemma_table", "bin_size",
                      "keep",
                      "drop_stopwords", "alpha_only", "ascii_only", "min_len", "vocabulary_size",
                      "vocabulary_year_range", "vocabulary", "no_vocabulary", "min_context_tokens",

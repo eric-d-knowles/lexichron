@@ -574,7 +574,8 @@ lexichron lemmas de /path/to/lemma-tables --frequencies /path/to/ger/1gram_files
 ```
 
 The UI's **Lemma tables** button opens the same thing as a form. The
-Prepare stage does not read these tables yet; see
+Prepare stage takes its lemmas from a table when `lemma_table` names one
+(spaCy otherwise); see
 [docs/reference.md](docs/reference.md#lemma-tables-from-wiktionary).
 
 Each stage is also a plain Python function taking the same settings:

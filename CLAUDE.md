@@ -29,7 +29,8 @@ user must act on it.
   `provenance.py`, `inspection.py`, `lemma_table.py` (`lexichron lemmas`:
   a language's lemma table from Wiktionary, a utility with no settings
   file; the UI's `LemmaTables` dialog calls the same function on a thread;
-  Prepare does not read a table yet).
+  Prepare reads one when `lemma_table` names it:
+  `ngram_prepare/lemmatizer.py`'s `TableLemmatizer`, in place of spaCy).
 - `src/ngramprep/` — acquisition (`ngram_acquire`) and preparation
   (`ngram_prepare`: the kernel, the combine and keep lists in
   `sequences.py`, the frequency rule in `vocabulary.py`, the run in

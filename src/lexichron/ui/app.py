@@ -598,7 +598,8 @@ class LemmaTables(ModalScreen[None]):
     BINDINGS = [("escape", "close", "Back")]
     NOTE = ("A table gives a word's dictionary form under a part of speech ({row}). It is made from "
             "Wiktionary's entries for the language, which are downloaded once into the directory's sources "
-            "folder (60 to 530 MB) and used again after that. The Prepare stage does not read a table yet.")
+            "folder (60 to 530 MB) and used again after that. Prepare uses a table when its Lemma table setting "
+            "names the file.")
     LABELS = {"comparatives": "Comparatives", "gendered_nouns": "Feminine nouns",
               "participles": "Participle as adjective"}
     # language -> the words each choice is explained with: a table's row; a comparative and its base;

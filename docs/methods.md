@@ -80,6 +80,11 @@ that of the masculine (*hija* → *hijo*). With the tag:
 
 ## Lemma tables from Wiktionary
 
+`lemma_table`, blank by default. With it the Prepare stage takes every lemma
+from the table and none from spaCy: the row for a token's lowercased word
+and its own tag, and the token as written where there is no row. The rest
+of this section is how a table is made.
+
 `lexichron lemmas` (`lexichron/lemma_table.py`). spaCy's tables for
 languages other than English send many nouns and adjectives to a verb and
 leave many inflected forms as they are, and each language needed its own

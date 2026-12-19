@@ -50,9 +50,23 @@ project's `.venv/host-python -m lexichron.cli acquire lexichron.yaml`.
 `lexichron lemmas LANGUAGE DIRECTORY` makes a table that gives a word's
 dictionary form under a part of speech (`frauen NOUN frau`), from the
 extract of Wiktionary's entries for that language that kaikki.org
-publishes. It is a utility, not a stage: it takes no settings file. The
-Prepare stage does not read a table yet, so for now a table is for checking
-a language's lemmas before that is built.
+publishes. It is a utility, not a stage: it takes no settings file.
+
+The Prepare stage uses a table when its `lemma_table` setting gives the
+table's path (**Lemma table** in the form, under Transform); left blank,
+lemmas come from spaCy as before. With a table:
+
+- a token's lemma is the row for its lowercased word and its own tag
+  (`Frauen_NOUN` becomes `frau`), and a token with no row, or with no tag,
+  stays as written: nothing is guessed, and `lemmatize_by_tag` has no say;
+- only nouns, verbs, adjectives and adverbs have rows, so pronouns and
+  determiners stay as written (spaCy folds some: French *mes* to *mon*);
+- `lowercase` must be on and the n-grams tagged, and every capital is
+  lowercased, accented ones too, in any language (*Ärzte* is looked up as
+  *ärzte*);
+- the run records the table by its file name and the first twelve characters
+  of its SHA-256, and longer n-grams are refused a vocabulary made with
+  another table, or with spaCy. Prepare the 1-grams with the table first.
 
 In the UI, **Lemma tables** (beside New corpus) opens the same thing as a
 form. It starts from the corpus that is open: its language, a
