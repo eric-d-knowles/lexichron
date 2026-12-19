@@ -72,6 +72,18 @@ def test_the_dialog_makes_a_table(tmp_path):
             assert status.startswith("Wrote") and not screen.building
             assert not screen.query_one("#lt-make", Button).disabled
             assert "es-merged: es" in str(screen.query_one("#lt-held", Static).content)
+            # one press names the table in the Prepare settings, as if its path had been typed
+            screen._use()
+            await pilot.pause()
+            table = str(root / "lemma_tables" / "es-merged.tsv")
+            assert f"Lemma table is now {table}" in str(screen.query_one("#lt-status", Static).content)
+            assert app.screen_stack[0].query_one("#f-prepare-lemma_table", Input).value == table
+            assert app._collect()["prepare"]["lemma_table"] == table            # and so in what Save writes
+            screen.query_one("#lt-name", Input).value = "absent"
+            screen._use()
+            await pilot.pause()
+            assert "No table at" in str(screen.query_one("#lt-status", Static).content)
+            assert app.screen_stack[0].query_one("#f-prepare-lemma_table", Input).value == table
             screen.action_close()
             await pilot.pause()
             assert not isinstance(app.screen, LemmaTables)

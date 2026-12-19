@@ -69,7 +69,9 @@ lemmas come from spaCy as before. With a table:
   another table, or with spaCy. Prepare the 1-grams with the table first.
 
 In the UI, **Lemma tables** (beside New corpus) opens the same thing as a
-form. It starts from the corpus that is open: its language, a
+form. **Use for this corpus** puts a table's path in the open settings'
+Prepare stage (the table the Name field gives, or the language's own), so
+it need not be typed; save the settings to keep it. It starts from the corpus that is open: its language, a
 `lemma_tables` folder in the corpus directory, and the corpus's raw 1-grams
 for the word counts if they have been acquired. It lists the tables the
 directory already holds, and makes the table in the UI's own process (a

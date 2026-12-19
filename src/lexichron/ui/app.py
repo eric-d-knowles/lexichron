@@ -599,7 +599,7 @@ class LemmaTables(ModalScreen[None]):
     NOTE = ("A table gives a word's dictionary form under a part of speech ({row}). It is made from "
             "Wiktionary's entries for the language, which are downloaded once into the directory's sources "
             "folder (60 to 530 MB) and used again after that. Prepare uses a table when its Lemma table setting "
-            "names the file.")
+            "names the file: Use for this corpus fills that in.")
     LABELS = {"comparatives": "Comparatives", "gendered_nouns": "Feminine nouns",
               "participles": "Participle as adjective"}
     # language -> the words each choice is explained with: a table's row; a comparative and its base;
@@ -624,9 +624,11 @@ class LemmaTables(ModalScreen[None]):
                             "verb": f"verb: {inflected} becomes {verb}"},
         }
 
-    def __init__(self, directory: str, language: Optional[str] = None, frequencies: str = "") -> None:
+    def __init__(self, directory: str, language: Optional[str] = None, frequencies: str = "",
+                 use: Optional[Callable[[str], None]] = None) -> None:
         super().__init__()
         self.directory, self.language, self.frequencies = directory, language, frequencies
+        self.use = use                           # sets the open settings' Prepare lemma table to a path
         self.building = False
         self._stop = threading.Event()
 
@@ -669,6 +671,7 @@ class LemmaTables(ModalScreen[None]):
             with Horizontal(id="lt-buttons"):
                 yield Button("Close", id="lt-close")
                 yield Button("Cancel", id="lt-cancel", variant="warning")
+                yield Button("Use for this corpus", id="lt-use")
                 yield Button("Make the table", id="lt-make", variant="primary")
 
     def on_mount(self) -> None:
@@ -682,6 +685,7 @@ class LemmaTables(ModalScreen[None]):
     def _show_building(self, building: bool) -> None:
         self.building = building
         self.query_one("#lt-make", Button).disabled = building
+        self.query_one("#lt-use", Button).display = self.use is not None and not building
         self.query_one("#lt-close", Button).display = not building
         cancel = self.query_one("#lt-cancel", Button)
         cancel.display, cancel.disabled = building, False
@@ -816,6 +820,24 @@ class LemmaTables(ModalScreen[None]):
         line = (f"Wrote {record['table']}: " + ", ".join(f"{tag} {n:,}" for tag, n in counts["rows"].items())
                 + f" rows. {tied:,} words had several possible headwords; {settled:,} were settled by word counts.")
         self.app.call_from_thread(self._built, record, line)
+
+    @on(Button.Pressed, "#lt-use")
+    def _use(self) -> None:
+        """Name the table in the open settings' Prepare stage: the one the Name field gives, or the
+        language's own. Nothing is prepared; the settings are changed as if the path had been typed."""
+        language = self.query_one("#lt-language", Select).value
+        directory = self.query_one("#lt-directory", Input).value.strip()
+        name = self.query_one("#lt-name", Input).value.strip() or ("" if language is Select.NULL else str(language))
+        if not directory or not name or self.use is None:
+            self._status("Choose the language and the directory, or give the table's name.")
+            return
+        table = Path(directory).expanduser() / f"{name}.tsv"
+        if not table.is_file():
+            self._status(f"No table at {table}: make it first, or give the name of one in this directory.")
+            return
+        self.use(str(table))
+        self._status(f"Prepare's Lemma table is now {table}. Save the settings to keep it; a corpus already "
+                     f"prepared is prepared again from its 1-grams.")
 
     def _built(self, record: Optional[Dict[str, Any]], line: str) -> None:
         self._show_building(False)
@@ -3172,7 +3194,12 @@ class LexichronApp(App):
                 counts = str(raw) if raw.is_dir() else ""
             except ValueError:
                 pass
-        self.push_screen(LemmaTables(str(Path(root) / "lemma_tables") if root else "", language, counts))
+        form = self.screen                       # the settings form, under the dialog
+
+        def use(table: str) -> None:
+            form.query_one("#f-prepare-lemma_table", Input).value = table
+
+        self.push_screen(LemmaTables(str(Path(root) / "lemma_tables") if root else "", language, counts, use))
 
     def _treatment_new_pressed(self) -> None:
         """New treatment… on the treatment dropdown."""

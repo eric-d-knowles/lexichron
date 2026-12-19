@@ -3,7 +3,7 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
-- **Lemma tables** (`prepare.lemma_table`) are new and off unless set, so
+- **From 0.17.15, lemma tables** (`prepare.lemma_table`) are new and off unless set, so
   nothing made before changes. A corpus moved to a table is prepared again
   from its 1-grams: its vocabulary's lemmas were made by spaCy, and longer
   n-grams are refused a vocabulary made another way.
