@@ -78,6 +78,97 @@ that of the masculine (*hija* → *hijo*). With the tag:
   *tercero*.
 - **Accented capitals are lowercased**, as in French (*Él* → *él*).
 
+## Lemma tables from Wiktionary
+
+`lexichron lemmas` (`lexichron/lemma_table.py`). spaCy's tables for
+languages other than English send many nouns and adjectives to a verb and
+leave many inflected forms as they are, and each language needed its own
+corrections. A dictionary lists what is wanted directly: an inflected form
+under its headword, by part of speech, with an adjective made from a verb
+(*honrado*) as an adjective in its own right. The table is made from the
+English Wiktionary's entries for the language. The Prepare stage does not
+use it yet.
+
+Two kinds of entry are read. A headword has definitions and often lists its
+forms; a form's entry says only what it is a form of. A link from a form is
+followed, in up to three steps, until it reaches a headword of the same
+part of speech (*honradas* the verb: *honrado*, then *honrar*).
+
+- **Only an inflection is followed.** Wiktionary also records "diminutive
+  of", "agent noun of" and "euphemistic form of", which are other words. A
+  link counts only if it is labelled with a number, case, gender or degree,
+  or for a verb a tense, mood, person or participle, and is not labelled a
+  diminutive, augmentative or agent noun.
+- **Nonstandard links are dropped**: those labelled a misspelling,
+  nonstandard, proscribed, dialectal, slang, euphemistic or humorous. In
+  English these would otherwise send *sheet* to a swear word.
+- **Proper names are left out**, so *casas* is not the surname *Casas*. An
+  entry that is only another spelling of a word is not a headword either
+  (German *Namen* for *Name*, which is also that word's plural).
+- **A word with no entry has no row**, and nothing is guessed from its
+  ending. What is written out is the declension of a word that does have
+  an entry: German declines an adjective with five endings, which the
+  dictionary lists for most adjectives but not all, and rarely for a
+  participle. So each adjective headword, each comparative and superlative
+  it lists, and each participle gets them (*festgestellten* →
+  *festgestellt*; `ADJECTIVE_ENDINGS`), wherever the table has no row for
+  the form already. In the German table this adds about 288,000 rows and
+  alters none. It does not reach an adjective the dictionary lacks
+  (*ungesellig*), which stays as written in all its forms.
+- **A form's own entry passes on the forms it lists.** The French
+  participle *adopté* has an entry that says "past participle of
+  *adopter*" and lists *adoptée*, *adoptés* and *adoptées*; those reach
+  *adopter* through it under the verb tag, and are forms of *adopté* under
+  the adjective tag. A sense that names its own word ("masculine plural of
+  *soumis*", under *soumis*) says nothing and makes no headword.
+- **A feminine noun** that the dictionary files as "female equivalent of"
+  the masculine is its own lemma with `gendered_nouns: apart`, and its
+  plural goes to it.
+- **A participle under the adjective tag**, where there is no adjective
+  entry, is its own lemma with its inflected forms under it
+  (`participles: adjective`), or goes to its verb (`verb`, which also sends
+  there a participle that does have an adjective entry).
+- **Links outside ordinary use** (labelled obsolete, archaic, dated,
+  rare, colloquial, informal or vulgar) are followed only where a word has
+  no other lemma: *hath* goes to *have*, but *laid* goes to *lay* and not
+  to its colloquial *lie*, and *fit* is not the dated past of *fight*. A
+  form listed as an abbreviation is not a form (*oct* is not *octal*). A
+  link that names two words ("comparative of good and well") counts for
+  each.
+- **Several headwords** for one word are settled first by the dictionary's
+  labels and then by which is used most in a corpus as that part of speech
+  (*fue* is *ser*). A headword that is also a form of another gives way to
+  it if its own definitions are all outside ordinary use (*feet*, also an
+  obsolete word for a feat, is the plural of *foot*; "rare" alone does not
+  count, since the dictionary also writes it for a rare gender of an
+  everyday word), or if it is a verb whose entry lists no forms of its own
+  (*used* and *based* have entries and are still forms of *use* and
+  *base*; *is* is *be*). Otherwise counts decide. *Tage* and *years* have
+  entries of their own and are still the plurals of *Tag* and *year*, and
+  a plural is often used more than its singular: where the word is a main
+  form of the other (a plural, a past tense or participle) it stands only
+  if it is used twice as often (`OWN_ENTRY_FACTOR`: *people* stays,
+  *years* does not); where it is a minor form (*Eis*, the genitive of
+  *Ei*; *führen*, a subjunctive of *fahren*) the two counts are simply
+  compared. A word left standing is its own lemma. Counts cannot tell
+  every such pair apart (*news* becomes *new*, because Google tags the
+  *New* of *New York* a noun; *Pflanzen* stays): those are for the
+  additions file. Without counts such a word always gives way, and
+  otherwise the shortest headword is taken.
+- **Additions** are applied last.
+
+Keys and lemmas are lowercase and respelled as Prepare respells the
+language's tokens (French *œ* as *oe*), so a lookup needs only the token
+and its tag. That is enough in German too, where the tag tells the noun
+*Weise* from the adjective *weise*.
+
+A check on the German 1-grams (2020 release), scored by reading each word:
+of 240 words drawn by how often they occur, 80 per tag, the table gave the
+right result for 225 and spaCy's lookup for 200; the table gave a wrong
+lemma twice, both since corrected by the rules above, and otherwise erred
+by leaving an inflected form as it was (compound nouns the dictionary does
+not list, rare adjectives, old spellings).
+
 ## Tokens kept as written
 
 `keep` is one list, and an entry is a token as it should appear in the
