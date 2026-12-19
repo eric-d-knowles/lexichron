@@ -31,8 +31,9 @@ logger = logging.getLogger(__name__)
 # How a run made its lemmas, as recorded in its progress document and provenance.
 LEMMAS_BY_TAG = "by part-of-speech tag, else lookup table"
 LEMMAS_LOOKUP = "lookup table"
+LEMMAS_TABLE = "lemma table"                 # followed by the table's file name and digest
 
-__all__ = ["run_prepare", "PrepareError", "describe_verification", "run_inputs", "LEMMAS_BY_TAG", "LEMMAS_LOOKUP"]
+__all__ = ["run_prepare", "PrepareError", "describe_verification", "run_inputs", "LEMMAS_BY_TAG", "LEMMAS_LOOKUP", "LEMMAS_TABLE"]
 
 
 class PrepareError(RuntimeError):

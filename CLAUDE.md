@@ -26,7 +26,11 @@ user must act on it.
   `arrays.py` (Slurm job-array slicing), `corpora.py` (the corpora under a
   directory and their state, for the UI's corpus bar), `slurm_settings.py`
   (where a job's Slurm settings come from), `safeguards.py`, `resources.py`,
-  `provenance.py`, `inspection.py`.
+  `provenance.py`, `inspection.py`, `lemma_table.py` (`lexichron lemmas`:
+  a language's lemma table from Wiktionary, a utility with no settings
+  file; the UI's `LemmaTables` dialog calls the same function on a thread;
+  Prepare reads one when `lemma_table` names it:
+  `ngram_prepare/lemmatizer.py`'s `TableLemmatizer`, in place of spaCy).
 - `src/ngramprep/` — acquisition (`ngram_acquire`) and preparation
   (`ngram_prepare`: the kernel, the combine and keep lists in
   `sequences.py`, the frequency rule in `vocabulary.py`, the run in

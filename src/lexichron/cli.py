@@ -265,6 +265,28 @@ def _inspect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _lemmas(args: argparse.Namespace) -> int:
+    from lexichron.lemma_table import make_lemma_table
+    try:
+        record = make_lemma_table(
+            args.language, args.directory, name=args.name, comparatives=args.comparatives,
+            gendered_nouns=args.gendered_nouns, participles=args.participles, frequencies=args.frequencies,
+            additions=args.additions, source=args.source, refresh=args.refresh,
+            progress=lambda line, done=None, total=None: print(line, flush=True) if done is None else None)
+    except (ValueError, OSError) as exc:
+        print(f"lexichron lemmas: {exc}", file=sys.stderr)
+        return 1
+    counts = record["counts"]
+    print(f"Wrote {record['table']}")
+    print("  rows: " + ", ".join(f"{tag} {n:,}" for tag, n in counts["rows"].items()))
+    tied, settled = counts["words_with_several_headwords"], counts["settled_by_frequency"]
+    print(f"  words with several possible headwords: {tied:,} ({settled:,} settled by corpus frequency)")
+    if tied > settled and not args.frequencies:
+        print("  (give --frequencies a raw 1-gram database to settle these by use; without it the shortest "
+              "headword is taken)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="lexichron",
@@ -297,6 +319,30 @@ def build_parser() -> argparse.ArgumentParser:
     ins.add_argument("--info", action="store_true",
                      help="print the database's provenance record (how it was made) and exit")
     ins.set_defaults(stage=None, command="inspect")
+
+    from lexichron.lemma_table import CHOICES, LANGUAGES
+    lem = sub.add_parser(
+        "lemmas", help="Make a lemma table for a language from Wiktionary",
+        description="Download the Wiktionary extract for a language (once) and make from it a table of "
+                    "word, part of speech and dictionary form. The table and a record of how it was made "
+                    "are written to DIRECTORY.")
+    lem.add_argument("language", choices=sorted(LANGUAGES), help="language code")
+    lem.add_argument("directory", help="where tables are kept (the download goes in its sources folder)")
+    lem.add_argument("--name", help="the table's name (default: the language code)")
+    lem.add_argument("--comparatives", choices=CHOICES["comparatives"], default=CHOICES["comparatives"][0],
+                     help="fold: better goes under good (default); keep: each its own lemma")
+    lem.add_argument("--gendered-nouns", choices=CHOICES["gendered_nouns"], default=CHOICES["gendered_nouns"][0],
+                     help="apart: a feminine noun is its own lemma (default); merge: under the masculine")
+    lem.add_argument("--participles", choices=CHOICES["participles"], default=CHOICES["participles"][0],
+                     help="adjective: a participle tagged as an adjective is its own lemma (default); "
+                          "verb: it goes to its verb")
+    lem.add_argument("--frequencies", metavar="DATABASE",
+                     help="a raw 1-gram database acquired with tags: a word with several possible "
+                          "headwords takes the one most used in it")
+    lem.add_argument("--additions", metavar="FILE", help="lines of 'word TAG lemma' added last")
+    lem.add_argument("--source", metavar="FILE", help="an extract already on disk, instead of downloading")
+    lem.add_argument("--refresh", action="store_true", help="download the extract again")
+    lem.set_defaults(stage=None, command="lemmas")
 
     for stage, (_, help_text) in STAGES.items():
         p = sub.add_parser(stage, help=help_text, description=help_text)
@@ -332,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
         return ui_main(args.ui_args)
     if args.command == "inspect":
         return _inspect(args)
+    if args.command == "lemmas":
+        return _lemmas(args)
     try:
         return _run_stage(args.stage, args)
     except ConfigError as exc:

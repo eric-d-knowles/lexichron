@@ -566,6 +566,18 @@ lexichron inspect models/my-ensemble                            # an ensemble's 
 lexichron inspect models/my-ensemble/measures/gender            # a measure's years x words
 ```
 
+`lexichron lemmas` makes a table of dictionary forms for a language from
+Wiktionary (word, part of speech, lemma), with a few choices of convention:
+
+```bash
+lexichron lemmas de /path/to/lemma-tables --frequencies /path/to/ger/1gram_files/1grams.db
+```
+
+The UI's **Lemma tables** button opens the same thing as a form. The
+Prepare stage takes its lemmas from a table when `lemma_table` names one
+(spaCy otherwise); see
+[docs/reference.md](docs/reference.md#lemma-tables-from-wiktionary).
+
 Each stage is also a plain Python function taking the same settings:
 
 ```python

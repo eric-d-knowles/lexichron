@@ -331,3 +331,42 @@ class CachedSpacyLemmatizer(SpacyLemmatizer):
     def __setstate__(self, state):
         """Custom unpickling - just restore config, model loads on first use."""
         self.__dict__.update(state)
+
+
+class TableLemmatizer:
+    """Lemmas from a lemma table: a text file of ``word<TAB>tag<TAB>lemma``
+    rows, as ``lexichron lemmas`` makes one. A token's lemma is the row for
+    its lowercased word and its own tag; a token with no row, or with no
+    tag, stays as written. Nothing is guessed.
+
+    The table is read on first use in each process, so that only its path
+    travels to the workers."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        self._rows = None
+
+    def __getstate__(self):
+        return {"path": self.path, "_rows": None}
+
+    def rows(self) -> dict:
+        """``{tag: {word: lemma}}``, without the rows that change nothing."""
+        if self._rows is None:
+            rows, shared = {}, {}
+            with open(self.path, encoding="utf-8") as lines:
+                for number, line in enumerate(lines, 1):
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) != 3:
+                        raise ValueError(f"{self.path}, line {number}: a lemma table's line is a word, a tag and "
+                                         f"a lemma separated by tabs")
+                    word, tag, lemma = parts
+                    if word != lemma:
+                        rows.setdefault(tag, {})[word] = shared.setdefault(lemma, lemma)
+            self._rows = rows
+        return self._rows
+
+    def lemmatize(self, word: str, pos=None) -> str:
+        if pos is None:
+            return word
+        of_tag = self.rows().get(pos)
+        return of_tag.get(word, word) if of_tag else word

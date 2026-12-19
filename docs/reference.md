@@ -45,6 +45,75 @@ once you have confirmed in its dialog. Inside the container, use
 `apptainer exec lexichron.sif lexichron acquire lexichron.yaml`, or a
 project's `.venv/host-python -m lexichron.cli acquire lexichron.yaml`.
 
+### Lemma tables from Wiktionary
+
+`lexichron lemmas LANGUAGE DIRECTORY` makes a table that gives a word's
+dictionary form under a part of speech (`frauen NOUN frau`), from the
+extract of Wiktionary's entries for that language that kaikki.org
+publishes. It is a utility, not a stage: it takes no settings file.
+
+The Prepare stage uses a table when its `lemma_table` setting gives the
+table's path (**Lemma table** in the form, under Transform); left blank,
+lemmas come from spaCy as before. With a table:
+
+- a token's lemma is the row for its lowercased word and its own tag
+  (`Frauen_NOUN` becomes `frau`), and a token with no row, or with no tag,
+  stays as written: nothing is guessed, and `lemmatize_by_tag` has no say;
+- only nouns, verbs, adjectives and adverbs have rows, so pronouns and
+  determiners stay as written (spaCy folds some: French *mes* to *mon*);
+- `lowercase` must be on and the n-grams tagged, and every capital is
+  lowercased, accented ones too, in any language (*Ärzte* is looked up as
+  *ärzte*);
+- the run records the table by its file name and the first twelve characters
+  of its SHA-256, and longer n-grams are refused a vocabulary made with
+  another table, or with spaCy. Prepare the 1-grams with the table first.
+
+In the UI, **Lemma tables** (beside New corpus) opens the same thing as a
+form. It starts from the corpus that is open: its language, a
+`lemma_tables` folder in the corpus directory, and the corpus's raw 1-grams
+for the word counts if they have been acquired. It lists the tables the
+directory already holds, and makes the table in the UI's own process (a
+few minutes with word counts, about 5 GB of memory for German), showing
+each step with a bar and how far it is: megabytes downloaded and read,
+records counted (of the number Acquire recorded), words given their
+lemma. **Cancel** (or Escape, or quitting the UI) stops it within a
+moment: no table is written, an unfinished download is removed, and a
+finished one is kept for the next run.
+
+```bash
+lexichron lemmas de tables/                      # German, with the defaults
+lexichron lemmas es tables/ --name es-verbs --participles verb
+lexichron lemmas de tables/ --frequencies .../ger/1gram_files/1grams.db --additions german_extra.txt
+```
+
+The languages are `de`, `en`, `es`, `fr` and `it`. The extract is downloaded
+once into `DIRECTORY/sources/` (60 to 530 MB) with a record of its address,
+the date its publisher last changed it and its SHA-256, and later runs use
+that copy; `--refresh` downloads it again, and `--source FILE` uses a copy
+you already have. The table is `DIRECTORY/<name>.tsv` (the name is the
+language code unless `--name` gives one): a word, its tag and its lemma on
+each line, separated by tabs, all lowercase. `<name>.json` beside it records
+the extract, the choices, the additions and counts of what was done.
+
+| Option | Values (default first) | What it decides |
+|---|---|---|
+| `--comparatives` | `fold`, `keep` | Whether *better* goes under *good* or is its own lemma |
+| `--gendered-nouns` | `apart`, `merge` | Whether a feminine noun is its own lemma (*muchacha*) or goes under the masculine where the dictionary files it there |
+| `--participles` | `adjective`, `verb` | What a participle tagged as an adjective becomes: itself (*motivées* → *motivé*) or its verb (*motiver*) |
+| `--frequencies DATABASE` | none | A raw 1-gram database acquired with tags. A word with several possible headwords (*fue*: *ir*, *ser*) takes the one most used in it as that part of speech |
+| `--additions FILE` | none | Lines of `word TAG lemma`, added last; they replace what the dictionary says |
+
+Give `--frequencies` whenever you have the corpus: without it the shortest
+of several headwords is taken, which is often wrong (*fue* becomes *ir*),
+and the command says how many words were settled that way. Reading a large 1-gram database takes a few minutes. The tags are
+`NOUN`, `VERB`, `ADJ` and `ADV`; proper names have no rows, and a word the
+dictionary does not have is not in the table. The rules that are not
+options are in [methods.md](methods.md#lemma-tables-from-wiktionary). From
+Python: `lexichron.lemma_table.make_lemma_table`.
+
+Wiktionary's text is licensed CC BY-SA, and a table made from it is a
+derived work: say so if you share one.
+
 ### The acquire stage
 
 `lexichron acquire` downloads one Google Books release and writes

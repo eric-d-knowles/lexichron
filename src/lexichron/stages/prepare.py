@@ -53,13 +53,14 @@ def _vocabulary_made_alike(vocabulary_db, made: dict, lowercase: bool, lemmatize
         raise ValueError(f"The vocabulary {vocabulary_db} was made differently: its tokens do not spell letters such "
                          f"as œ the way this run would (French writes oe). Prepare the 1-grams again, with the same "
                          f"text_language as this run.")
-    if bool(theirs.get("lower_every_letter")) != bool(every_letter and lowercase) and theirs.get("lowercase") == bool(lowercase):
-        raise ValueError(f"The vocabulary {vocabulary_db} was made differently: it does not lowercase accented "
-                         f"capitals the way this run would (French makes État état). Prepare the 1-grams again, with "
-                         f"the same text_language as this run.")
     ours = {"lowercase": bool(lowercase), "lemmatize": bool(lemmatize), "lemmas": lemmas}
     differ = [k for k in ours if theirs.get(k) != ours[k]]
     if not differ:
+        # after the lemmas: a lemma table lowercases every letter, and the table is what to name then
+        if bool(theirs.get("lower_every_letter")) != bool(every_letter and lowercase) and theirs.get("lowercase") == bool(lowercase):
+            raise ValueError(f"The vocabulary {vocabulary_db} was made differently: it does not lowercase accented "
+                             f"capitals the way this run would (French makes État état). Prepare the 1-grams again, with "
+                             f"the same text_language as this run.")
         return
     said = {"lowercase": ("lowercased", "not lowercased"), "lemmatize": ("lemmatized", "not lemmatized")}
     parts = []
@@ -72,10 +73,45 @@ def _vocabulary_made_alike(vocabulary_db, made: dict, lowercase: bool, lemmatize
                          f"{said[key][0 if ours[key] else 1]}")
     remedy = ("This run's source holds untagged n-grams, which have no tags to lemmatize by: use a vocabulary "
               "prepared from untagged 1-grams." if untagged_source and "lemmas" in differ else
-              "Set this run's lowercase, lemmatize and lemmatize_by_tag as the vocabulary's were, or prepare the "
-              "1-grams again with the settings wanted.")
+              "Set this run's lowercase, lemmatize, lemmatize_by_tag and lemma_table as the vocabulary's were, or "
+              "prepare the 1-grams again with the settings wanted.")
     raise ValueError(f"The vocabulary {vocabulary_db} was made differently: " + "; ".join(parts) + ". Tokens the "
                      f"two treat differently would not be found in it and would be dropped. {remedy}")
+
+
+def _file_digest(path) -> str:
+    import hashlib
+    digest = hashlib.sha256()
+    with open(path, "rb") as data:
+        for block in iter(lambda: data.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _lemma_table(lemma_table: str, lang: str, lowercase: bool, raw_db) -> Path:
+    """The table's path, or a refusal that says why it cannot be used here."""
+    import json
+    table = Path(lemma_table).expanduser()
+    if not table.is_file():
+        raise FileNotFoundError(f"lemma_table: no file at {table}. Give the path of a table that `lexichron "
+                                f"lemmas` (or the UI's Lemma tables) made, or clear the setting to use spaCy.")
+    record = table.with_suffix(".json")
+    if record.is_file():
+        try:
+            made_for = json.loads(record.read_text(encoding="utf-8")).get("language")
+        except (OSError, ValueError):
+            made_for = None
+        if made_for and made_for != lang:
+            raise ValueError(f"lemma_table: {table} was made for the language {made_for!r}, and this corpus's "
+                             f"text language is {lang!r}.")
+    if not lowercase:
+        raise ValueError("lemma_table needs lowercase: a table's words and lemmas are lowercase, so tokens left "
+                         "in their own case would not be found in it. Turn lowercase on, or clear lemma_table.")
+    if source_is_untagged(raw_db):
+        raise ValueError("lemma_table: this corpus was acquired without tags (ngram_type: untagged), and a "
+                         "table's rows are for a word under a part of speech, so no token would be found in it. "
+                         "Acquire the corpus with tags, or clear lemma_table.")
+    return table
 
 
 def prepare_ngrams(
@@ -89,6 +125,7 @@ def prepare_ngrams(
     lowercase: bool = True,
     lemmatize: bool = True,
     lemmatize_by_tag: bool = True,
+    lemma_table: Optional[str] = None,
     bin_size: int = 1,
     keep: Optional[List[str]] = None,
     keep_file: Optional[str] = None,
@@ -140,6 +177,16 @@ def prepare_ngrams(
         combine_file: A file of sequences to combine, for a long list: one
             entry per line as in combine; blank lines and lines that start
             with # are skipped. Its entries are added to combine.
+        lemma_table: A lemma table to take lemmas from in place of spaCy:
+            the path of a file ``lexichron lemmas`` made (word, tag, lemma
+            on each line). A token's lemma is the row for its lowercased
+            word and its own tag, and a token with no row stays as
+            written. Needs lowercase and tagged n-grams. Every capital is
+            lowercased, accented ones too, whatever the language, since
+            that is how a table spells its words. lemmatize_by_tag has no
+            say. The run records the table by its name and digest, and
+            longer n-grams must use the table their vocabulary was made
+            with.
         lowercase: Lowercase every token
         lemmatize: Reduce tokens to their lemma (women -> woman) using spaCy's
             lookup tables for text_language.
@@ -246,7 +293,7 @@ def prepare_ngrams(
     from lexichron.corpora import corpus_layout
     from ngramprep.ngram_prepare import PrepareConfig, RunConfig, VocabularyRule, run_prepare
     from ngramprep.ngram_prepare import vocabulary as vocab
-    from ngramprep.ngram_prepare.pipeline import LEMMAS_BY_TAG, LEMMAS_LOOKUP
+    from ngramprep.ngram_prepare.pipeline import LEMMAS_BY_TAG, LEMMAS_LOOKUP, LEMMAS_TABLE
     from ngramprep.ngram_prepare.sequences import clean_entries, keep_tables, parse_sequence, tagged_entries
     from ngramprep.ngram_prepare.spelling import LOWER_EVERY_LETTER, respell_entries, respellings
     from ngramprep.rangemap.engine import INPUTS_KEY
@@ -282,9 +329,13 @@ def prepare_ngrams(
                          f"Clear vocabulary and no_vocabulary.")
     if layout.treatment:
         print(f"Treatment:    {layout.treatment} ({layout.dir})")
+    if lemma_table and not lemmatize:
+        print("Lemmas:       none (lemmatize is off, so the lemma table is not used)")
 
     # ---- the two lists, spelled as the language's tokens will be
-    respell, every_letter = respellings(lang), lang in LOWER_EVERY_LETTER
+    table = _lemma_table(lemma_table, lang, lowercase, layout.raw_db) if lemmatize and lemma_table else None
+    # a table spells its words with every capital lowercased, in any language
+    respell, every_letter = respellings(lang), lang in LOWER_EVERY_LETTER or table is not None
     combine = respell_entries(clean_entries(with_list_file(combine, combine_file, "combine_file")), respell)
     keep = respell_entries(clean_entries(with_list_file(keep, keep_file, "keep_file")), respell)
     if combine:
@@ -299,7 +350,7 @@ def prepare_ngrams(
     keep_tables(keep, lowercase)                 # an entry that is not one token is refused here, before any work
 
     # ---- how lemmas are made
-    by_tag = bool(lemmatize and lemmatize_by_tag and lang in TAG_LEMMA_LANGUAGES)
+    by_tag = bool(lemmatize and lemmatize_by_tag and lang in TAG_LEMMA_LANGUAGES and table is None)
     # A source of untagged n-grams has no tags to use: every token gets the
     # lookup's lemma whatever the setting, and the run must say so, since a
     # vocabulary is matched to the n-grams by how their tokens were made.
@@ -307,6 +358,8 @@ def prepare_ngrams(
     if untagged:
         by_tag = False
     lemmas = (LEMMAS_BY_TAG if by_tag else LEMMAS_LOOKUP) if lemmatize else None
+    if table is not None:
+        lemmas = f"{LEMMAS_TABLE} {table.name} ({_file_digest(table)[:12]})"
 
     # ---- the vocabulary longer n-grams are held to
     words = vocabulary_source = None
@@ -358,7 +411,12 @@ def prepare_ngrams(
         from ngramprep.ngram_prepare.stopwords import load_stopwords
         stop_set = frozenset(respell_entries(load_stopwords(lang)[0], respell))
     lemma_gen = None
-    if lemmatize:
+    if table is not None:
+        from ngramprep.ngram_prepare.lemmatizer import TableLemmatizer
+        lemma_gen = TableLemmatizer(table)
+        print(f"Lemmas:       {lemmas}: a token's lemma is the table's row for its word and tag, and a token "
+              f"with no row stays as written")
+    elif lemmatize:
         from ngramprep.ngram_prepare.lemmatizer import CachedSpacyLemmatizer
         lemma_gen = CachedSpacyLemmatizer(language=lang, use_tags=by_tag)
         print(f"Lemmas:       {'by part-of-speech tag where the tables vouch for it, else the lookup table' if by_tag else 'lookup table'}"

@@ -25,6 +25,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -569,6 +570,257 @@ class NewCorpus(ModalScreen[Optional[Dict[str, Any]]]):
             return
         self.dismiss({"db_path_stub": root, "release": CHOICES["release"][0], "name": str(lang),
                       "ngram_size": int(str(size))})
+
+
+class LemmaTables(ModalScreen[None]):
+    """Make a language's lemma table from Wiktionary (``lexichron lemmas``):
+    the same choices as the command, and what the directory already holds.
+    The table is made here, in the UI's own process, on a thread, and can
+    be cancelled: Cancel, Escape and quitting the UI all ask the thread to
+    stop, which it does within a moment, writing no table."""
+
+    DEFAULT_CSS = """
+    LemmaTables { align: center middle; }
+    LemmaTables > Vertical { width: 96; height: auto; max-height: 95%; border: thick $accent;
+                             background: $surface; padding: 1 2; }
+    LemmaTables #lt-title { text-style: bold; color: $accent; }
+    LemmaTables #lt-note, LemmaTables #lt-held, LemmaTables #lt-status { color: $text-muted; margin: 1 0;
+                                                                       height: auto; }
+    LemmaTables #lt-status { color: $warning; }
+    LemmaTables .row { height: auto; margin-bottom: 1; }
+    LemmaTables .row Label { width: 25; }
+    LemmaTables .row Input, LemmaTables .row Select { width: 1fr; }
+    LemmaTables #lt-bar { margin-bottom: 1; }
+    LemmaTables #lt-bar Bar { width: 1fr; }
+    LemmaTables #lt-buttons { height: auto; align-horizontal: right; }
+    LemmaTables Button { margin-left: 1; }
+    """
+    BINDINGS = [("escape", "close", "Back")]
+    NOTE = ("A table gives a word's dictionary form under a part of speech ({row}). It is made from "
+            "Wiktionary's entries for the language, which are downloaded once into the directory's sources "
+            "folder (60 to 530 MB) and used again after that. Prepare uses a table when its Lemma table setting "
+            "names the file.")
+    LABELS = {"comparatives": "Comparatives", "gendered_nouns": "Feminine nouns",
+              "participles": "Participle as adjective"}
+    # language -> the words each choice is explained with: a table's row; a comparative and its base;
+    # a feminine noun and its masculine; a participle as it is inflected, itself, and its verb.
+    # English stands in until a language is chosen.
+    EXAMPLES = {
+        "en": ("women NOUN woman", ("better", "good"), ("actress", "actor"), ("motivated", "motivated", "motivate")),
+        "de": ("frauen NOUN frau", ("besser", "gut"), ("Lehrerin", "Lehrer"), ("motivierte", "motiviert", "motivieren")),
+        "es": ("mujeres NOUN mujer", ("mejor", "bueno"), ("muchacha", "muchacho"), ("motivadas", "motivado", "motivar")),
+        "fr": ("femmes NOUN femme", ("meilleur", "bon"), ("candidate", "candidat"), ("motivées", "motivé", "motiver")),
+        "it": ("donne NOUN donna", ("migliore", "buono"), ("ragazza", "ragazzo"), ("motivate", "motivato", "motivare")),
+    }
+
+    @classmethod
+    def option_labels(cls, language: Optional[str]) -> Dict[str, Dict[str, str]]:
+        """What each choice's values say, with the language's own words."""
+        _, (more, base), (she, he), (inflected, participle, verb) = cls.EXAMPLES.get(language or "", cls.EXAMPLES["en"])
+        return {
+            "comparatives": {"fold": f"fold: {more} goes under {base}", "keep": f"keep: {more} is its own lemma"},
+            "gendered_nouns": {"apart": f"apart: {she} is its own lemma", "merge": f"merge: {she} goes under {he}"},
+            "participles": {"adjective": f"adjective: {inflected} becomes {participle}",
+                            "verb": f"verb: {inflected} becomes {verb}"},
+        }
+
+    def __init__(self, directory: str, language: Optional[str] = None, frequencies: str = "") -> None:
+        super().__init__()
+        self.directory, self.language, self.frequencies = directory, language, frequencies
+        self.building = False
+        self._stop = threading.Event()
+
+    def compose(self) -> ComposeResult:
+        from lexichron.lemma_table import CHOICES as LEMMA_CHOICES, LANGUAGES
+        with Vertical():
+            yield Static("Lemma tables", id="lt-title")
+            yield Static("", id="lt-note")
+            with Horizontal(classes="row"):
+                yield Label("Language")
+                yield Select([(f"{name} ({code})", code) for code, name in sorted(LANGUAGES.items(), key=lambda i: i[1])],
+                             value=self.language if self.language in LANGUAGES else Select.NULL, allow_blank=True,
+                             id="lt-language", compact=True)
+            with Horizontal(classes="row"):
+                yield Label("Directory")
+                yield Input(value=self.directory, id="lt-directory", compact=True,
+                            placeholder="where tables are kept, e.g. /scratch/<you>/lemma_tables")
+            with Horizontal(classes="row"):
+                yield Label("Name")
+                yield Input(id="lt-name", compact=True, placeholder="the language code, unless you give one")
+            said = self.option_labels(self.language)
+            for key, label in self.LABELS.items():
+                with Horizontal(classes="row"):
+                    yield Label(label)
+                    yield Select([(said[key][v], v) for v in LEMMA_CHOICES[key]], value=LEMMA_CHOICES[key][0],
+                                 allow_blank=False, id=f"lt-{key}", compact=True)
+            with Horizontal(classes="row"):
+                yield Label("Word counts from")
+                yield Input(value=self.frequencies, id="lt-frequencies", compact=True,
+                            placeholder="a raw 1-gram database with tags (settles a word with several headwords)")
+            with Horizontal(classes="row"):
+                yield Label("Additions file")
+                yield Input(id="lt-additions", compact=True, placeholder="optional: lines of 'word TAG lemma'")
+            with Horizontal(classes="row"):
+                yield Label("Download again")
+                yield Switch(value=False, id="lt-refresh")
+            yield Static("", id="lt-held")
+            yield Static("", id="lt-status")
+            yield ProgressBar(total=None, show_eta=False, id="lt-bar")
+            with Horizontal(id="lt-buttons"):
+                yield Button("Close", id="lt-close")
+                yield Button("Cancel", id="lt-cancel", variant="warning")
+                yield Button("Make the table", id="lt-make", variant="primary")
+
+    def on_mount(self) -> None:
+        self._show_language(self.language)
+        self._show_held()
+        self._show_building(False)
+
+    def on_unmount(self) -> None:
+        self._stop.set()                         # the UI is closing: do not keep the process alive to finish a table
+
+    def _show_building(self, building: bool) -> None:
+        self.building = building
+        self.query_one("#lt-make", Button).disabled = building
+        self.query_one("#lt-close", Button).display = not building
+        cancel = self.query_one("#lt-cancel", Button)
+        cancel.display, cancel.disabled = building, False
+        self.query_one("#lt-bar", ProgressBar).display = building
+
+    @staticmethod
+    def progress_text(line: str, done: Optional[int], total: Optional[int]) -> str:
+        """A step's line with how far it is: megabytes of a file, or a count of records or words."""
+        if done is None:
+            return line
+        in_bytes = line.startswith(("Downloading", "Reading the dictionary"))
+        amount = (lambda n: f"{n / 1e6:,.0f} MB") if in_bytes else (lambda n: f"{n:,}")
+        if not total:
+            return f"{line}: {amount(done)}"
+        return f"{line}: {amount(done)} of {'about ' if not in_bytes and line.startswith('Counting') else ''}" \
+               f"{amount(total)} ({100 * min(done, total) // total}%)"
+
+    def _progress(self, line: str, done: Optional[int] = None, total: Optional[int] = None) -> None:
+        if self._stop.is_set():                  # once cancelling, "Cancelling" stays up
+            return
+        if done is None:
+            self._steps_seen += 1
+        self._status(f"Step {self._steps_seen}. " + self.progress_text(line, done, total))
+        bar = self.query_one("#lt-bar", ProgressBar)
+        if done is None or not total:
+            bar.update(total=None)               # no total known: the bar pulses
+        else:
+            bar.update(total=total, progress=min(done, total))
+
+    @on(Select.Changed, "#lt-language")
+    def _language_changed(self, event: Select.Changed) -> None:
+        self._show_language(None if event.value is Select.NULL else str(event.value))
+
+    def _show_language(self, language: Optional[str]) -> None:
+        """The note and each choice's values in the language's own words; what is chosen stays chosen."""
+        from lexichron.lemma_table import CHOICES as LEMMA_CHOICES
+        row = self.EXAMPLES.get(language or "", self.EXAMPLES["en"])[0]
+        self.query_one("#lt-note", Static).update(self.NOTE.format(row=row))
+        said = self.option_labels(language)
+        for key in self.LABELS:
+            select = self.query_one(f"#lt-{key}", Select)
+            chosen = select.value
+            with select.prevent(Select.Changed):
+                select.set_options([(said[key][v], v) for v in LEMMA_CHOICES[key]])
+                select.value = chosen
+
+    @on(Input.Changed, "#lt-directory")
+    def _directory_changed(self) -> None:
+        self._show_held()
+
+    def _show_held(self) -> None:
+        from lexichron.lemma_table import tables_in
+        directory = self.query_one("#lt-directory", Input).value.strip()
+        held = tables_in(directory) if directory else {}
+        lines = []
+        for name, record in held.items():
+            choices = ", ".join(str(v) for v in (record.get("choices") or {}).values())
+            rows = sum((record.get("counts") or {}).get("rows", {}).values())
+            lines.append(f"  {name}: {record.get('language', '?')}, {rows:,} rows, made {str(record.get('made', '?'))[:10]}"
+                         f" ({choices})")
+        self.query_one("#lt-held", Static).update(
+            "In this directory:\n" + "\n".join(lines) if lines else "No tables in this directory yet.")
+
+    def _status(self, text: str) -> None:
+        self.query_one("#lt-status", Static).update(text)
+
+    @on(Button.Pressed, "#lt-close")
+    def action_close(self) -> None:
+        """Close, or Escape: while a table is being made it cancels that first, and the dialog stays."""
+        if self.building:
+            self._cancel()
+            return
+        self.dismiss(None)
+
+    @on(Button.Pressed, "#lt-cancel")
+    def _cancel(self) -> None:
+        if self.building and not self._stop.is_set():
+            self._stop.set()
+            self.query_one("#lt-cancel", Button).disabled = True
+            self._status("Cancelling")
+
+    def settings(self) -> Optional[Dict[str, Any]]:
+        """The form as ``make_lemma_table``'s arguments, or None (with the reason shown) if it is incomplete."""
+        language = self.query_one("#lt-language", Select).value
+        directory = self.query_one("#lt-directory", Input).value.strip()
+        if language is Select.NULL or not directory:
+            self._status("Choose the language and the directory.")
+            return None
+        text = {key: self.query_one(f"#lt-{key}", Input).value.strip() for key in ("name", "frequencies", "additions")}
+        if text["name"] and (os.sep in text["name"] or text["name"].startswith(".")):
+            self._status("A name is a file name, not a path.")
+            return None
+        for key, what in (("frequencies", "database"), ("additions", "file")):
+            if text[key] and not Path(text[key]).expanduser().exists():
+                self._status(f"No {what} at {text[key]}")
+                return None
+        out = {"language": str(language), "directory": directory, "name": text["name"] or None,
+               "frequencies": text["frequencies"] or None, "additions": text["additions"] or None,
+               "refresh": bool(self.query_one("#lt-refresh", Switch).value)}
+        out.update({key: str(self.query_one(f"#lt-{key}", Select).value) for key in self.LABELS})
+        return out
+
+    @on(Button.Pressed, "#lt-make")
+    def _make(self) -> None:
+        settings = self.settings()
+        if settings is None or self.building:
+            return
+        self._stop.clear()
+        self._steps_seen = 0
+        self._show_building(True)
+        self._status("Starting")
+        self._build(settings)
+
+    @work(thread=True, exclusive=True, group="lemmas")
+    def _build(self, settings: Dict[str, Any]) -> None:
+        from lexichron.lemma_table import Cancelled, make_lemma_table
+
+        def say(line: str, done: Optional[int] = None, total: Optional[int] = None) -> None:
+            if not self._stop.is_set():
+                self.app.call_from_thread(self._progress, line, done, total)
+        try:
+            record = make_lemma_table(progress=say, stop=self._stop.is_set, **settings)
+        except Cancelled:
+            if self.is_attached:                 # not when the UI itself is closing
+                self.app.call_from_thread(self._built, None, "Cancelled: no table was written.")
+            return
+        except Exception as exc:  # shown to the user, whatever went wrong
+            self.app.call_from_thread(self._built, None, f"Not made: {exc}")
+            return
+        counts = record["counts"]
+        tied, settled = counts["words_with_several_headwords"], counts["settled_by_frequency"]
+        line = (f"Wrote {record['table']}: " + ", ".join(f"{tag} {n:,}" for tag, n in counts["rows"].items())
+                + f" rows. {tied:,} words had several possible headwords; {settled:,} were settled by word counts.")
+        self.app.call_from_thread(self._built, record, line)
+
+    def _built(self, record: Optional[Dict[str, Any]], line: str) -> None:
+        self._show_building(False)
+        self._status(line)
+        self._show_held()
 
 
 # The corpus bar's dropdowns, left to right, and what each says when nothing is chosen.
@@ -1425,7 +1677,7 @@ class LexichronApp(App):
     #corpus-dir-bar, #corpus-bar { height: 1; }
     #corpus-dir-bar Label, #corpus-bar Label { width: auto; margin-right: 1; color: $text-muted; }
     #corpus-dir-bar #corpus-root { width: 1fr; }
-    #corpus-dir-bar #corpus-new { margin-left: 1; }
+    #corpus-dir-bar #corpus-new, #corpus-dir-bar #lemma-tables { margin-left: 1; }
     #corpus-dir-bar #update-button { margin-left: 1; display: none; }
     #corpus-dir-bar #update-button.available { display: block; }
     #corpus-bar Select { margin-right: 2; }
@@ -1702,6 +1954,7 @@ class LexichronApp(App):
                                    suggestion=suggested_root(),
                                    fallback="corpus directory, e.g. /scratch/<you>/NLP_corpora/Google_Books")
                 yield Button("New corpus", id="corpus-new", compact=True)
+                yield Button("Lemma tables", id="lemma-tables", compact=True)
                 # Shown when a newer release exists and the launcher that started the UI can install it.
                 yield Button("Update", id="update-button", compact=True, variant="warning")
             # One dropdown per part of a corpus's identity, each listing what exists given
@@ -2903,6 +3156,23 @@ class LexichronApp(App):
     def _corpus_new_pressed(self) -> None:
         root = self.query_one("#corpus-root", Input).value.strip()
         self.push_screen(NewCorpus(root), lambda d: self._start_new_corpus(d) if d else None)
+
+    @on(Button.Pressed, "#lemma-tables")
+    def _lemma_tables_pressed(self) -> None:
+        """The lemma-table dialog, starting from the corpus that is open: its
+        language, a ``lemma_tables`` folder beside the corpora, and its raw
+        1-grams for the word counts if they have been acquired."""
+        from lexichron.stages.prepare import _CORPUS_LANGUAGE
+        root = self.query_one("#corpus-root", Input).value.strip()
+        corpus = self.config.get("corpus") or {}
+        language, counts = _CORPUS_LANGUAGE.get(str(corpus.get("name"))), ""
+        if root and corpus.get("release") and corpus.get("name") and self._source() == "ngrams":
+            try:
+                raw = corpus_layout(root, 1, str(corpus["release"]), str(corpus["name"])).raw_db
+                counts = str(raw) if raw.is_dir() else ""
+            except ValueError:
+                pass
+        self.push_screen(LemmaTables(str(Path(root) / "lemma_tables") if root else "", language, counts))
 
     def _treatment_new_pressed(self) -> None:
         """New treatment… on the treatment dropdown."""

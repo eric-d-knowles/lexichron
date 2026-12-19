@@ -3,6 +3,10 @@
 Running `new-project` with the new image brings a project up to date (see
 [Updating a project](projects.md#updating-a-project-to-a-new-release)). Beyond that:
 
+- **Lemma tables** (`prepare.lemma_table`) are new and off unless set, so
+  nothing made before changes. A corpus moved to a table is prepared again
+  from its 1-grams: its vocabulary's lemmas were made by spaCy, and longer
+  n-grams are refused a vocabulary made another way.
 - **Before 0.17.14**, a Spanish corpus gave many nouns and adjectives the
   lemma of a verb (*parte* as *partir*), kept common stopwords under another
   word's lemma (*para* as *parir*, *como* as *comer*) and left accented

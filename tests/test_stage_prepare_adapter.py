@@ -294,3 +294,87 @@ def test_source_totals_come_from_a_verified_acquisition(tmp_path):
         record["figures"]["counts"]["status"] = status
         (db / "lexichron.json").write_text(json.dumps(record))
         assert stage.verified_source_totals(db) is None
+
+
+def _tagged(path, records):
+    import struct
+    db = fake_rocks.open(str(path), mode="rw", create_if_missing=True)
+    with db.write_batch() as wb:
+        for token in records:
+            wb.put(token.encode("utf-8"), struct.pack("<3Q", 1990, 5, 2))
+    db.close()
+
+
+def test_lemmas_come_from_a_lemma_table(rocks, tmp_path, monkeypatch):
+    """A token's lemma is the table's row for its lowercased word and its tag;
+    a token with no row stays as written; spaCy is not asked."""
+    import json
+    import ngramprep.ngram_prepare.stopwords as sw
+    import ngramprep.ngram_prepare.lemmatizer as lm
+    monkeypatch.setattr(sw, "load_stopwords", lambda lang: (set(), lang))
+    monkeypatch.setattr(lm, "CachedSpacyLemmatizer", lambda **kw: pytest.fail("spaCy was asked for lemmas"))
+    table = tmp_path / "tables" / "de.tsv"
+    table.parent.mkdir()
+    table.write_text("frauen\tNOUN\tfrau\nfrau\tNOUN\tfrau\närzte\tNOUN\tarzt\nbesser\tADJ\tgut\nmachte\tVERB\tmachen\n",
+                     encoding="utf-8")
+    table.with_suffix(".json").write_text(json.dumps({"language": "de"}))
+    stub = tmp_path / "corpus"
+    paths = derive_paths(str(stub), 1, "20200217", "ger")
+    _tagged(paths["src_db"], ["Frauen_NOUN", "Ärzte_NOUN", "besser_ADJ", "besser_ADV", "machte_VERB", "Übermut_NOUN",
+                              "frauen"])
+    run = lambda **kw: stage.prepare_ngrams(1, "20200217", "ger", str(stub), workers=2, mode="restart",
+                                            spool_dir=str(tmp_path), vocabulary_size=None, lemma_table=str(table),
+                                            progress_path=str(tmp_path / "p.json"), **kw)
+    data = _data(run())
+    # frauen without a tag has no row; besser the adverb has none either; Übermut is lowercased, capital Ü and all
+    assert set(data) == {b"frau", b"frauen", "arzt".encode(), b"gut", b"besser", b"machen", "übermut".encode()}
+    inputs = json.loads((tmp_path / "p.json").read_text())["inputs"]
+    assert inputs["lemmas"].startswith("lemma table de.tsv (") and len(inputs["lemmas"]) == len("lemma table de.tsv ()") + 12
+
+    # what it cannot be used with is refused, and says why
+    with pytest.raises(ValueError, match="lemma_table needs lowercase"):
+        run(lowercase=False)
+    with pytest.raises(FileNotFoundError, match="lemma_table: no file at"):
+        stage.prepare_ngrams(1, "20200217", "ger", str(stub), lemma_table=str(tmp_path / "none.tsv"))
+    table.with_suffix(".json").write_text(json.dumps({"language": "fr"}))
+    with pytest.raises(ValueError, match="made for the language 'fr'"):
+        run()
+    table.with_suffix(".json").unlink()
+    assert b"frau" not in _data(run(lemmatize=False))          # lemmatize off: the table is not used
+
+
+def test_longer_ngrams_use_the_table_their_vocabulary_was_made_with(rocks, no_spacy, tmp_path):
+    table = tmp_path / "en.tsv"
+    table.write_text("cats\tNOUN\tcat\nwomen\tNOUN\twoman\nran\tVERB\trun\n", encoding="utf-8")
+    stub, _ = _stub(tmp_path)
+    paths2 = derive_paths(str(stub), 2, "20200217", "eng")
+    _raw_bigrams(str(paths2["src_db"]))
+    one = lambda **kw: stage.prepare_ngrams(1, "20200217", "eng", str(stub), workers=2, mode="restart",
+                                            spool_dir=str(tmp_path), **kw)
+    two = lambda **kw: stage.prepare_ngrams(2, "20200217", "eng", str(stub), workers=2, mode="restart",
+                                            spool_dir=str(tmp_path), pivot=False, **kw)
+    one(lemma_table=str(table))
+    with pytest.raises(ValueError, match="made differently: its lemmas were made lemma table en.tsv"):
+        two()                                                  # spaCy against a table
+    two(lemma_table=str(table))
+    table.write_text("cats\tNOUN\tcat\n", encoding="utf-8")    # the same name, other rows
+    with pytest.raises(ValueError, match="made differently"):
+        two(lemma_table=str(table))
+
+
+def test_the_table_lemmatizer_travels_as_its_path():
+    import pickle
+    from ngramprep.ngram_prepare.lemmatizer import TableLemmatizer
+    import tempfile, os
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "t.tsv")
+        open(path, "w", encoding="utf-8").write("women\tNOUN\twoman\nwoman\tNOUN\twoman\nleft\tVERB\tleave\n")
+        lemmas = TableLemmatizer(path)
+        assert lemmas.lemmatize("women", "NOUN") == "woman" and lemmas.lemmatize("left", "ADJ") == "left"
+        assert lemmas.lemmatize("women") == "women"                         # no tag, no row
+        assert lemmas.rows() == {"NOUN": {"women": "woman"}, "VERB": {"left": "leave"}}   # rows that change nothing are not held
+        again = pickle.loads(pickle.dumps(lemmas))
+        assert again._rows is None and again.lemmatize("left", "VERB") == "leave"
+        open(path, "w").write("one two\n")
+        with pytest.raises(ValueError, match="line 1"):
+            TableLemmatizer(path).lemmatize("a", "NOUN")

@@ -37,6 +37,7 @@ prepare:
   lowercase: true
   lemmatize: true
   # lemmatize_by_tag: true     # English: use each token's tag (building the noun stays "building"); false = lookup table only
+  # lemma_table: /path/to/lemma-tables/de.tsv   # lemmas from a table `lexichron lemmas` made, in place of spaCy
   bin_size: 1                  # 5 = five-year bins
   # Keep as written: tokens written to the database as listed here, exempt from every transform and rule.
   # Set it on the 1-grams; the 2-5-grams of the same treatment use the same list.
