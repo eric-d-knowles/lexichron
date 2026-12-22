@@ -193,6 +193,7 @@ def test_progress_tab_shows_selected_run(tmp_path):
             assert str(app.query_one("#run-headline").content).startswith("done on n1 · 1/1 files (100%)")
             # clearing removes finished runs and keeps the running one
             app._clear_runs_pressed()           # the button's handler (the tab is not on screen)
+            await app.workers.wait_for_complete()
             await pilot.pause()
             assert not older.exists() and run.exists() and runs.row_count == 1
         _assert_clean(app)
@@ -712,9 +713,17 @@ def test_clear_runs_keeps_every_run_still_going(tmp_path):
             await pilot.pause()
             await app.workers.wait_for_complete()
             app._clear_runs_pressed()
+            await app.workers.wait_for_complete()
             await pilot.pause()
             assert training.exists() and quiet_job.exists()
             assert not dead_local.exists() and not finished.exists()
+            # every finished run goes, not only the twenty the table lists (an array leaves one per task)
+            many = [write(f"20261019_{i:06d}_train_t{i}", state="done") for i in range(45)]
+            assert len(app._run_dirs()) == 20 and len(app._run_dirs(limit=None)) == 47
+            app._clear_runs_pressed()
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+            assert not any(d.exists() for d in many) and training.exists() and quiet_job.exists()
         _assert_clean(app)
 
     asyncio.run(scenario())

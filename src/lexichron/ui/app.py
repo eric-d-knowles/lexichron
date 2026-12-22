@@ -1867,6 +1867,7 @@ class LexichronApp(App):
         self.bridge: Optional[SlurmRunner] = slurm_backend()
         self._status: Dict[str, Any] = {"jobs": None, "jobs_error": "", "docs": [], "selected": None, "log_lines": []}
         self._gathering = False
+        self._clearing_runs = False                       # Clear finished runs is at work (a thread)
         self._squeue_at = float("-inf")
         self.proc: Optional[subprocess.Popen] = None
 
@@ -3698,19 +3699,39 @@ class LexichronApp(App):
     @on(Button.Pressed, "#clear-runs")
     def _clear_runs_pressed(self) -> None:
         """Remove the run directories of runs that are no longer running (done,
-        failed, or stopped); a running run's progress file is in use."""
-        import shutil
-        removed = 0
-        for d in self._run_dirs():
-            p = read_progress(d / "progress.json")
-            if p and self._still_running(p):
-                continue
-            try:
-                shutil.rmtree(d)
-                removed += 1
-            except OSError as exc:
-                self.notify(f"Could not remove {d.name}: {exc}", severity="error")
+        failed, or stopped); a running run's progress file is in use. Every
+        such run goes, not only those the table lists: a job array leaves a
+        directory per task, thousands of them, and clearing twenty at a
+        press was no way to be rid of them. That many take a while on a
+        networked file system, so the work is done off the UI thread."""
+        if self._clearing_runs:
+            return
+        self._clearing_runs = True
         self.selected_run = None
+        self._clear_runs()
+
+    @work(thread=True, group="clear-runs")
+    def _clear_runs(self) -> None:
+        import shutil
+        removed, failed = 0, []
+        try:
+            for d in self._run_dirs(limit=None):
+                p = read_progress(d / "progress.json")
+                if p and self._still_running(p):
+                    continue
+                try:
+                    shutil.rmtree(d)
+                    removed += 1
+                except OSError as exc:
+                    failed.append(f"{d.name}: {exc}")
+        finally:
+            self._clearing_runs = False
+        self.call_from_thread(self._runs_cleared, removed, failed)
+
+    def _runs_cleared(self, removed: int, failed: List[str]) -> None:
+        if failed:
+            more = f" (and {len(failed) - 1} more)" if len(failed) > 1 else ""
+            self.notify(f"Could not remove {failed[0]}{more}", severity="error")
         self.refresh_jobs()
         self.notify(f"Removed {removed} run{'s' if removed != 1 else ''}")
 
@@ -3837,8 +3858,11 @@ class LexichronApp(App):
                 and str(job) not in self.queued_jobs)
         return summarize(doc, job_gone=gone)
 
-    def _run_dirs(self) -> List[Path]:
-        """Run directories with a progress file, newest first. Networked file
+    RUNS_LISTED = 20             # the runs table shows the newest of them: each is read at every refresh
+
+    def _run_dirs(self, limit: Optional[int] = RUNS_LISTED) -> List[Path]:
+        """Run directories with a progress file, newest first: the newest
+        ``limit``, or all of them with None. Networked file
         systems can answer a stat with ESTALE while a run is replacing its
         progress.json, so every probe treats OSError as 'not there right now'."""
         proj = self.project_path
@@ -3853,7 +3877,7 @@ class LexichronApp(App):
                         dirs.append(d)
                 except OSError:
                     dirs.append(d)       # being rewritten; read_progress will cope
-            return sorted(dirs, reverse=True)[:20]
+            return sorted(dirs, reverse=True)[:limit]
         except OSError:
             return []
 
